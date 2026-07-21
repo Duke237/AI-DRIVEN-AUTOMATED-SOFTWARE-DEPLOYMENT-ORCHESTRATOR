@@ -256,17 +256,17 @@ function Autopilot() {
       log(`Platform: ${p.platform}`);
 
       setStage("deploy");
-      log(`Deployment target prepared. One-click deploy available at ${p.platform}.`);
+      log(`Auto-deploying ${a.meta.fullName} to a live environment…`);
+      const dep = await fnAutoDeploy({ data: { repo, detection: a.detection } });
+      setDeployment(dep);
+      setLiveUrl(dep.liveUrl);
+      log(`Deployed via ${dep.provider} → ${dep.liveUrl}`);
 
       setStage("health");
-      if (liveUrl) {
-        log(`Health-checking ${liveUrl}…`);
-        const h = await fnHealth({ data: { url: liveUrl } });
-        setHealth(h);
-        log(`Health: ${h.ok ? "OK" : "FAIL"} · ${h.status} · ${h.latencyMs}ms`);
-      } else {
-        log("No live URL provided — skipping health check.");
-      }
+      log(`Health-checking ${dep.liveUrl}…`);
+      const h = await fnHealth({ data: { url: dep.liveUrl } });
+      setHealth(h);
+      log(`Health: ${h.ok ? "OK" : "FAIL"} · ${h.status} · ${h.latencyMs}ms`);
 
       setStage("report");
       log("Compiling AI deployment report…");
@@ -280,8 +280,9 @@ function Autopilot() {
             buildPlan: b,
             docker: { dockerfile: d.dockerfile.slice(0, 4000) },
             platform: p,
-            liveUrl,
-            health: health,
+            deployment: dep,
+            liveUrl: dep.liveUrl,
+            health: h,
           },
         },
       });
@@ -295,6 +296,28 @@ function Autopilot() {
     }
   }
 
+  async function runAutoDeploy() {
+    if (!analysis) return;
+    setAutoDeploying(true);
+    setError(null);
+    try {
+      log("Manual auto-deploy triggered…");
+      const dep = await fnAutoDeploy({ data: { repo, detection: analysis.detection } });
+      setDeployment(dep);
+      setLiveUrl(dep.liveUrl);
+      log(`Deployed via ${dep.provider} → ${dep.liveUrl}`);
+      const h = await fnHealth({ data: { url: dep.liveUrl } });
+      setHealth(h);
+      log(`Health: ${h.ok ? "OK" : "FAIL"} · ${h.status} · ${h.latencyMs}ms`);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setError(msg);
+      log(`ERROR: ${msg}`);
+    } finally {
+      setAutoDeploying(false);
+    }
+  }
+
   async function runHealthCheck() {
     if (!liveUrl) return;
     log(`Health-checking ${liveUrl}…`);
@@ -302,6 +325,7 @@ function Autopilot() {
     setHealth(h);
     log(`Health: ${h.ok ? "OK" : "FAIL"} · ${h.status} · ${h.latencyMs}ms`);
   }
+
 
   const stageIdx = STAGES.findIndex((s) => s.key === stage);
   const stageState = (i: number): "pending" | "active" | "done" | "error" => {
