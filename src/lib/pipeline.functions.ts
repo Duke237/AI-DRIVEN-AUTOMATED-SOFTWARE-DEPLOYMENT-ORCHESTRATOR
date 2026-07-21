@@ -1,14 +1,112 @@
 import { createServerFn } from "@tanstack/react-start";
-import { generateText, generateObject } from "ai";
+import { generateText, generateObject, NoObjectGeneratedError } from "ai";
 import { z } from "zod";
 import { createLovableAiGatewayProvider } from "./ai-gateway.server";
 
-const MODEL = "google/gemini-3-flash-preview";
+const MODEL = "openai/gpt-5.4-mini";
+const FALLBACK_MODEL = "google/gemini-3.5-flash";
 
 function gateway() {
   const key = process.env.LOVABLE_API_KEY;
   if (!key) throw new Error("Missing LOVABLE_API_KEY");
-  return createLovableAiGatewayProvider(key);
+  return createLovableAiGatewayProvider(key, { structuredOutputs: true });
+}
+
+// Extract the first JSON object/array from a string that may include prose or fences.
+function extractJson(text: string): unknown | null {
+  if (!text) return null;
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidates: string[] = [];
+  if (fenced) candidates.push(fenced[1]);
+  candidates.push(text);
+  for (const c of candidates) {
+    const trimmed = c.trim();
+    try {
+      return JSON.parse(trimmed);
+    } catch {
+      /* try substring */
+    }
+    const first = trimmed.search(/[[{]/);
+    const last = Math.max(trimmed.lastIndexOf("}"), trimmed.lastIndexOf("]"));
+    if (first !== -1 && last > first) {
+      try {
+        return JSON.parse(trimmed.slice(first, last + 1));
+      } catch {
+        /* noop */
+      }
+    }
+  }
+  return null;
+}
+
+// Robust structured generation: never throws. Tries generateObject on preferred
+// model, then a fallback model, then a text-based JSON extraction, then returns
+// the provided fallback so the pipeline can always continue.
+async function safeGenerateObject<T>(args: {
+  schema: z.ZodType<T>;
+  prompt: string;
+  fallback: T;
+}): Promise<{ data: T; degraded: boolean; note?: string }> {
+  const g = gateway();
+  const models = [MODEL, FALLBACK_MODEL];
+  let lastError: unknown = null;
+
+  for (const model of models) {
+    try {
+      const { object } = await generateObject({
+        model: g(model),
+        schema: args.schema,
+        prompt: args.prompt,
+      });
+      return { data: object as T, degraded: model !== MODEL, note: model !== MODEL ? `Used fallback model ${model}` : undefined };
+    } catch (e) {
+      lastError = e;
+      if (NoObjectGeneratedError.isInstance(e) && e.text) {
+        const parsed = extractJson(e.text);
+        if (parsed) {
+          const result = args.schema.safeParse(parsed);
+          if (result.success) {
+            return { data: result.data, degraded: true, note: "Recovered from malformed model output" };
+          }
+        }
+      }
+      // continue to next model
+    }
+  }
+
+  // Last resort: ask any model for raw JSON text and parse.
+  try {
+    const { text } = await generateText({
+      model: g(FALLBACK_MODEL),
+      prompt: `${args.prompt}\n\nReturn ONLY valid JSON matching this exact intent. No prose, no code fences.`,
+    });
+    const parsed = extractJson(text);
+    if (parsed) {
+      const result = args.schema.safeParse(parsed);
+      if (result.success) {
+        return { data: result.data, degraded: true, note: "Recovered via free-form JSON generation" };
+      }
+    }
+  } catch (e) {
+    lastError = e;
+  }
+
+  const msg =
+    lastError instanceof Error ? lastError.message : lastError ? String(lastError) : "unknown error";
+  return { data: args.fallback, degraded: true, note: `AI unavailable, using deterministic fallback (${msg})` };
+}
+
+async function safeGenerateText(prompt: string, fallback: string): Promise<{ text: string; degraded: boolean }> {
+  const g = gateway();
+  for (const model of [MODEL, FALLBACK_MODEL]) {
+    try {
+      const { text } = await generateText({ model: g(model), prompt });
+      if (text && text.trim()) return { text, degraded: model !== MODEL };
+    } catch {
+      /* try next */
+    }
+  }
+  return { text: fallback, degraded: true };
 }
 
 // ---------- GitHub helpers ----------
