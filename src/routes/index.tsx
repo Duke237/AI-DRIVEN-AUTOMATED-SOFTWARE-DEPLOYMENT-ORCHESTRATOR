@@ -589,6 +589,50 @@ function Autopilot() {
             </Panel>
           )}
 
+          {analysis && (
+            <Panel title="one-click auto deploy" active={stage === "deploy"}>
+              <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                <div className="flex-1">
+                  <div className="font-display text-2xl font-bold">
+                    {deployment ? `Live on ${deployment.provider}` : "Ready to deploy"}
+                  </div>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {deployment
+                      ? "Your repository is running in a live environment. No account or setup required."
+                      : "Click Auto Deploy — we pick the best credential-free live host, boot the repo, and return the URL."}
+                  </p>
+                  {deployment && (
+                    <a
+                      href={deployment.liveUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-3 inline-block break-all font-mono text-sm text-[var(--accent)] underline"
+                    >
+                      {deployment.liveUrl}
+                    </a>
+                  )}
+                </div>
+                <button
+                  onClick={runAutoDeploy}
+                  disabled={autoDeploying || running}
+                  className="rounded-md bg-[var(--accent)] px-6 py-3 font-display text-base font-semibold text-accent-foreground shadow-lg transition hover:opacity-90 disabled:opacity-40"
+                >
+                  {autoDeploying ? "Deploying…" : deployment ? "Redeploy" : "Auto Deploy →"}
+                </button>
+              </div>
+              {deployment && (
+                <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+                  <KV k="provider" v={deployment.provider} />
+                  <KV k="kind" v={deployment.kind} />
+                  <KV k="status" v={<span className="text-[var(--success)]">LIVE</span>} />
+                  <KV k="started" v={new Date(deployment.startedAt).toLocaleTimeString()} />
+                </div>
+              )}
+            </Panel>
+          )}
+
+
+
           {platform && (
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
               <Panel title="deployment platform" active={stage === "platform" || stage === "deploy"}>
