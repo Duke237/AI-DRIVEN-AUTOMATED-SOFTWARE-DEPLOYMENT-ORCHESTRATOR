@@ -764,13 +764,12 @@ export const healthCheck = createServerFn({ method: "POST" })
 export const generateReport = createServerFn({ method: "POST" })
   .inputValidator((data: unknown) => z.object({ pipeline: z.any() }).parse(data))
   .handler(async ({ data }) => {
-    const g = gateway();
-    const { text } = await generateText({
-      model: g(MODEL),
-      prompt: `Write a professional deployment report in Markdown for this pipeline run. Include: executive summary, project analysis, code review highlights, fixes applied, build/test results, chosen platform + rationale, deployment status, health check, live URL, and next steps. Be concise and factual.
+    const { text } = await safeGenerateText(
+      `Write a professional deployment report in Markdown for this pipeline run. Include: executive summary, project analysis, code review highlights, fixes applied, build/test results, chosen platform + rationale, deployment status, health check, live URL, and next steps. Be concise and factual.
 
 Pipeline data:
 ${JSON.stringify(data.pipeline).slice(0, 40_000)}`,
-    });
+      `# Deployment Report\n\nAutomated summary generated in fallback mode.\n\n\`\`\`json\n${JSON.stringify(data.pipeline, null, 2).slice(0, 8000)}\n\`\`\`\n`,
+    );
     return { markdown: text };
   });
