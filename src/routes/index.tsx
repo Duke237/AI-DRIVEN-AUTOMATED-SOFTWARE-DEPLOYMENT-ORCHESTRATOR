@@ -203,6 +203,8 @@ function Autopilot() {
     setPlatform(null);
     setHealth(null);
     setReport("");
+    setDeployment(null);
+    setLiveUrl("");
 
     try {
       setStage("analyze");
