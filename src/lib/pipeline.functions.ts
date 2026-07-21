@@ -678,25 +678,57 @@ export const selectPlatform = createServerFn({ method: "POST" })
     z.object({ detection: z.any(), repo: z.string() }).parse(data),
   )
   .handler(async ({ data }) => {
-    const g = gateway();
     const { owner, repo } = parseRepo(data.repo);
     const repoUrl = `https://github.com/${owner}/${repo}`;
-    const { object } = await generateObject({
-      model: g(MODEL),
+    const d = data.detection as { framework?: string; projectType?: string; hasDockerfile?: boolean };
+    const isFrontend = d?.projectType === "frontend-web" || d?.projectType === "fullstack-web";
+    const isDocker = d?.hasDockerfile;
+    const defaultPlatform: z.infer<typeof PlatformSchema>["platform"] = isDocker
+      ? "Railway"
+      : isFrontend
+      ? "Vercel"
+      : "Render";
+    const deployUrls: Record<z.infer<typeof PlatformSchema>["platform"], string> = {
+      Vercel: `https://vercel.com/new/clone?repository-url=${encodeURIComponent(repoUrl)}`,
+      Netlify: `https://app.netlify.com/start/deploy?repository=${encodeURIComponent(repoUrl)}`,
+      Render: `https://render.com/deploy?repo=${encodeURIComponent(repoUrl)}`,
+      Railway: `https://railway.app/new/template?template=${encodeURIComponent(repoUrl)}`,
+      "Fly.io": "https://fly.io/launch",
+      "Cloudflare Pages": `https://dash.cloudflare.com/?to=/:account/pages/new`,
+      "Cloudflare Workers": `https://dash.cloudflare.com/?to=/:account/workers/new`,
+    };
+    const fallback: z.infer<typeof PlatformSchema> = {
+      platform: defaultPlatform,
+      reason: `Chosen deterministically from detected stack (${d?.framework ?? "unknown"} / ${d?.projectType ?? "app"}).`,
+      alternatives: [
+        { name: "Render", reason: "Great for containerized backends with managed TLS." },
+        { name: "Fly.io", reason: "Global edge deploys for Docker workloads." },
+      ],
+      deployUrl: deployUrls[defaultPlatform],
+      cliCommand:
+        defaultPlatform === "Vercel"
+          ? "vercel --prod"
+          : defaultPlatform === "Railway"
+          ? "railway up"
+          : "render deploy",
+      estimatedCost: "Free tier available; usage-based pricing beyond.",
+    };
+    const { data: object, degraded, note } = await safeGenerateObject({
       schema: PlatformSchema,
+      fallback,
       prompt: `Choose the best deployment platform for this project. Return one-click deployUrl using the repo URL when possible.
 
 Detection: ${JSON.stringify(data.detection)}
 Repo URL: ${repoUrl}
 
 Guidance:
-- Next.js / Vite frontend / static -> Vercel (deployUrl: https://vercel.com/new/clone?repository-url=${encodeURIComponent(repoUrl)})
-- Node/Python API -> Render (deployUrl: https://render.com/deploy?repo=${encodeURIComponent(repoUrl)})
-- Docker/Go/Rust -> Railway (deployUrl: https://railway.app/new/template?template=${encodeURIComponent(repoUrl)})
+- Next.js / Vite frontend / static -> Vercel (deployUrl: ${deployUrls.Vercel})
+- Node/Python API -> Render (deployUrl: ${deployUrls.Render})
+- Docker/Go/Rust -> Railway (deployUrl: ${deployUrls.Railway})
 - Static/CDN edge -> Cloudflare Pages
 Provide the cliCommand to deploy from a local clone.`,
     });
-    return object;
+    return { ...object, degraded, note };
   });
 
 // ---------- Health check ----------
