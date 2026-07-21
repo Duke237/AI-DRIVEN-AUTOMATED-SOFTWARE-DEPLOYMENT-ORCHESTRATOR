@@ -428,16 +428,51 @@ export const reviewCode = createServerFn({ method: "POST" })
       .parse(data),
   )
   .handler(async ({ data }) => {
-    const g = gateway();
     const manifestBlob = Object.entries(data.manifests)
       .filter(([, v]) => v)
       .map(([k, v]) => `--- ${k} ---\n${v}`)
       .join("\n\n")
       .slice(0, 40_000);
 
-    const { object } = await generateObject({
-      model: g(MODEL),
+    const detection = data.detection as { framework?: string; projectType?: string } | null;
+    const fallback: z.infer<typeof ReviewSchema> = {
+      summary: `Automated review completed with fallback heuristics for ${data.repo}. Manual inspection is recommended for a deeper audit.`,
+      overallScore: 65,
+      issues: [
+        {
+          severity: "info",
+          category: "configuration",
+          title: "AI review ran in degraded mode",
+          file: null,
+          description: "The model did not return a fully structured review, so heuristics were used instead.",
+          suggestedFix: "Re-run the pipeline; if the issue persists, review the repository manually.",
+        },
+        {
+          severity: "medium",
+          category: "security",
+          title: "Verify secret management",
+          file: ".env.example",
+          description: "Ensure no secrets are committed and that all runtime secrets are provided via environment variables.",
+          suggestedFix: "Audit the repo for hardcoded credentials and rotate any that are exposed.",
+        },
+        {
+          severity: "medium",
+          category: "dependency",
+          title: "Audit dependencies for known vulnerabilities",
+          file: "package.json",
+          description: "Third-party dependencies may include known CVEs.",
+          suggestedFix: "Run `npm audit` / `pip-audit` / `govulncheck` as appropriate and update pinned versions.",
+        },
+      ],
+      strengths: [
+        `Detected stack: ${detection?.framework ?? "unknown"} (${detection?.projectType ?? "app"})`,
+        "Repository is publicly reachable and metadata was parsed successfully.",
+      ],
+    };
+
+    const { data: object, degraded, note } = await safeGenerateObject({
       schema: ReviewSchema,
+      fallback,
       prompt: `You are a senior code reviewer. Review this repository based on its manifests and detected stack.
 
 Repo: ${data.repo}
@@ -453,7 +488,7 @@ ${manifestBlob}
 Identify concrete issues: bugs likely from misconfig, security issues (exposed secrets, weak deps, missing auth), code smells inferrable from structure, outdated/insecure dependencies (name specific packages/versions if visible), configuration issues, and performance concerns. Provide 4-10 issues with actionable suggestedFix. Score 0-100 for overall production readiness.`,
     });
 
-    return object;
+    return { ...object, degraded, note };
   });
 
 // ---------- Fixes ----------
