@@ -563,23 +563,58 @@ export const planBuild = createServerFn({ method: "POST" })
     z.object({ detection: z.any(), manifests: z.record(z.string(), z.string().nullable()) }).parse(data),
   )
   .handler(async ({ data }) => {
-    const g = gateway();
     const manifestBlob = Object.entries(data.manifests)
       .filter(([, v]) => v)
       .map(([k, v]) => `--- ${k} ---\n${v}`)
       .join("\n\n")
       .slice(0, 30_000);
 
-    const { object } = await generateObject({
-      model: g(MODEL),
+    const d = data.detection as {
+      packageManager?: string;
+      buildCommand?: string;
+      testCommand?: string;
+      runCommand?: string;
+      language?: string;
+    };
+    const install =
+      d?.packageManager === "bun"
+        ? "bun install"
+        : d?.packageManager === "pnpm"
+        ? "pnpm install"
+        : d?.packageManager === "yarn"
+        ? "yarn install"
+        : d?.packageManager === "pip"
+        ? "pip install -r requirements.txt"
+        : d?.packageManager === "poetry"
+        ? "poetry install"
+        : d?.packageManager === "go modules"
+        ? "go mod download"
+        : d?.packageManager === "cargo"
+        ? "cargo fetch"
+        : "npm install";
+
+    const fallback: z.infer<typeof BuildPlanSchema> = {
+      installCommand: install,
+      buildCommand: d?.buildCommand || "",
+      testCommand: d?.testCommand || "",
+      startCommand: d?.runCommand || "npm start",
+      nodeVersion: d?.language?.includes("JavaScript") ? "20" : null,
+      envVars: ["PORT"],
+      buildStatus: "risky",
+      testStatus: d?.testCommand ? "risky" : "no-tests",
+      reasoning: "Derived deterministically from detected stack because the AI plan was unavailable.",
+    };
+
+    const { data: object, degraded, note } = await safeGenerateObject({
       schema: BuildPlanSchema,
+      fallback,
       prompt: `Determine exact commands to install, build, test, and start this project. Predict likely build/test outcome from the manifests. List required env vars.
 
 Detection: ${JSON.stringify(data.detection)}
 Manifests:
 ${manifestBlob}`,
     });
-    return object;
+    return { ...object, degraded, note };
   });
 
 // ---------- Dockerfile generation ----------
