@@ -10,6 +10,7 @@ import {
   selectPlatform,
   healthCheck,
   generateReport,
+  autoDeploy,
 } from "@/lib/pipeline.functions";
 
 export const Route = createFileRoute("/")({
