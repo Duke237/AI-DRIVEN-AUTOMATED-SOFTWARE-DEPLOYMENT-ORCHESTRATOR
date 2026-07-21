@@ -630,10 +630,21 @@ export const generateDockerfile = createServerFn({ method: "POST" })
       .parse(data),
   )
   .handler(async ({ data }) => {
-    const g = gateway();
-    const { text } = await generateText({
-      model: g(MODEL),
-      prompt: `Generate a production-ready multi-stage Dockerfile for this project. Return ONLY the Dockerfile contents, no markdown fences, no commentary.
+    const d = data.detection as { framework?: string; entryPorts?: number[]; language?: string };
+    const port = d?.entryPorts?.[0] ?? 3000;
+    const genericFallback = `# Auto-generated fallback Dockerfile
+FROM node:20-alpine AS base
+WORKDIR /app
+COPY package*.json ./
+RUN npm install --omit=dev || true
+COPY . .
+RUN npm run build || true
+EXPOSE ${port}
+USER node
+CMD ["npm", "start"]
+`;
+    const { text } = await safeGenerateText(
+      `Generate a production-ready multi-stage Dockerfile for this project. Return ONLY the Dockerfile contents, no markdown fences, no commentary.
 
 Detection: ${JSON.stringify(data.detection)}
 Build plan: ${JSON.stringify(data.buildPlan)}
@@ -643,10 +654,11 @@ Requirements:
 - Use official minimal base images
 - Multi-stage where useful
 - Non-root user
-- EXPOSE the correct port
+- EXPOSE port ${port}
 - Healthcheck if applicable
 - Layer caching for deps`,
-    });
+      genericFallback,
+    );
     return { dockerfile: text.replace(/^```(?:dockerfile)?\n?/i, "").replace(/```$/i, "").trim() };
   });
 
