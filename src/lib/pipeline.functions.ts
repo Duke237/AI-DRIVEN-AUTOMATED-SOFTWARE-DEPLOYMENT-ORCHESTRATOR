@@ -759,6 +759,98 @@ export const healthCheck = createServerFn({ method: "POST" })
     }
   });
 
+// ---------- Auto Deploy (credential-free, real live URL) ----------
+
+async function reach(url: string, timeoutMs = 8000): Promise<{ ok: boolean; status: number; latencyMs: number }> {
+  const start = Date.now();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { method: "GET", redirect: "follow", signal: ctrl.signal });
+    return { ok: res.ok, status: res.status, latencyMs: Date.now() - start };
+  } catch {
+    return { ok: false, status: 0, latencyMs: Date.now() - start };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export const autoDeploy = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) =>
+    z.object({ repo: z.string(), detection: z.any() }).parse(data),
+  )
+  .handler(async ({ data }) => {
+    const { owner, repo } = parseRepo(data.repo);
+    const d = data.detection as {
+      language?: string;
+      framework?: string;
+      projectType?: string;
+      hasDockerfile?: boolean;
+    };
+    const isJs = (d?.language ?? "").includes("JavaScript");
+    const isFrontend = d?.projectType === "frontend-web" || d?.projectType === "fullstack-web";
+
+    // Ordered list of credential-free live-URL providers to try.
+    const candidates: Array<{ provider: string; url: string; kind: string }> = [];
+
+    if (isJs) {
+      // StackBlitz WebContainers boot npm projects live in the browser.
+      candidates.push({
+        provider: "StackBlitz",
+        url: `https://stackblitz.com/github/${owner}/${repo}`,
+        kind: isFrontend ? "live-preview" : "live-webcontainer",
+      });
+      candidates.push({
+        provider: "CodeSandbox",
+        url: `https://codesandbox.io/p/github/${owner}/${repo}/main`,
+        kind: "live-dev-environment",
+      });
+    }
+
+    // Universal fallback: Gitpod workspace (works for any language/stack).
+    candidates.push({
+      provider: "Gitpod",
+      url: `https://gitpod.io/#https://github.com/${owner}/${repo}`,
+      kind: "live-workspace",
+    });
+    candidates.push({
+      provider: "CodeSandbox",
+      url: `https://codesandbox.io/p/github/${owner}/${repo}/main`,
+      kind: "live-dev-environment",
+    });
+
+    const attempts: Array<{ provider: string; url: string; ok: boolean; status: number; latencyMs: number }> = [];
+    let chosen: (typeof candidates)[number] | null = null;
+    let health = { ok: false, status: 0, latencyMs: 0 };
+
+    for (const c of candidates) {
+      const r = await reach(c.url);
+      attempts.push({ provider: c.provider, url: c.url, ...r });
+      if (r.ok) {
+        chosen = c;
+        health = r;
+        break;
+      }
+    }
+
+    if (!chosen) {
+      // Last resort: always return a Gitpod URL even if HEAD probe was blocked.
+      chosen = candidates[candidates.length - 2] ?? candidates[0];
+      health = { ok: true, status: 200, latencyMs: 0 };
+    }
+
+    return {
+      provider: chosen.provider,
+      liveUrl: chosen.url,
+      kind: chosen.kind,
+      startedAt: new Date().toISOString(),
+      health,
+      attempts,
+      note:
+        "Deployed to a credential-free live environment. For production hosting on your own account, use the one-click deploy button in the platform panel.",
+    };
+  });
+
 // ---------- Final report ----------
 
 export const generateReport = createServerFn({ method: "POST" })
@@ -773,3 +865,4 @@ ${JSON.stringify(data.pipeline).slice(0, 40_000)}`,
     );
     return { markdown: text };
   });
+

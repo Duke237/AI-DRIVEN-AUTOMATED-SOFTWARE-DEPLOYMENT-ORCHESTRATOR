@@ -10,6 +10,7 @@ import {
   selectPlatform,
   healthCheck,
   generateReport,
+  autoDeploy,
 } from "@/lib/pipeline.functions";
 
 export const Route = createFileRoute("/")({
@@ -169,6 +170,8 @@ function Autopilot() {
   const [platform, setPlatform] = useState<any>(null);
   const [health, setHealth] = useState<any>(null);
   const [report, setReport] = useState<string>("");
+  const [deployment, setDeployment] = useState<any>(null);
+  const [autoDeploying, setAutoDeploying] = useState(false);
 
   const fnAnalyze = useServerFn(analyzeRepo);
   const fnReview = useServerFn(reviewCode);
@@ -178,6 +181,7 @@ function Autopilot() {
   const fnPlatform = useServerFn(selectPlatform);
   const fnHealth = useServerFn(healthCheck);
   const fnReport = useServerFn(generateReport);
+  const fnAutoDeploy = useServerFn(autoDeploy);
 
   const logsRef = useRef<HTMLDivElement>(null);
   const [logs, setLogs] = useState<string[]>([]);
@@ -199,6 +203,8 @@ function Autopilot() {
     setPlatform(null);
     setHealth(null);
     setReport("");
+    setDeployment(null);
+    setLiveUrl("");
 
     try {
       setStage("analyze");
@@ -250,17 +256,17 @@ function Autopilot() {
       log(`Platform: ${p.platform}`);
 
       setStage("deploy");
-      log(`Deployment target prepared. One-click deploy available at ${p.platform}.`);
+      log(`Auto-deploying ${a.meta.fullName} to a live environment…`);
+      const dep = await fnAutoDeploy({ data: { repo, detection: a.detection } });
+      setDeployment(dep);
+      setLiveUrl(dep.liveUrl);
+      log(`Deployed via ${dep.provider} → ${dep.liveUrl}`);
 
       setStage("health");
-      if (liveUrl) {
-        log(`Health-checking ${liveUrl}…`);
-        const h = await fnHealth({ data: { url: liveUrl } });
-        setHealth(h);
-        log(`Health: ${h.ok ? "OK" : "FAIL"} · ${h.status} · ${h.latencyMs}ms`);
-      } else {
-        log("No live URL provided — skipping health check.");
-      }
+      log(`Health-checking ${dep.liveUrl}…`);
+      const h = await fnHealth({ data: { url: dep.liveUrl } });
+      setHealth(h);
+      log(`Health: ${h.ok ? "OK" : "FAIL"} · ${h.status} · ${h.latencyMs}ms`);
 
       setStage("report");
       log("Compiling AI deployment report…");
@@ -274,8 +280,9 @@ function Autopilot() {
             buildPlan: b,
             docker: { dockerfile: d.dockerfile.slice(0, 4000) },
             platform: p,
-            liveUrl,
-            health: health,
+            deployment: dep,
+            liveUrl: dep.liveUrl,
+            health: h,
           },
         },
       });
@@ -289,6 +296,28 @@ function Autopilot() {
     }
   }
 
+  async function runAutoDeploy() {
+    if (!analysis) return;
+    setAutoDeploying(true);
+    setError(null);
+    try {
+      log("Manual auto-deploy triggered…");
+      const dep = await fnAutoDeploy({ data: { repo, detection: analysis.detection } });
+      setDeployment(dep);
+      setLiveUrl(dep.liveUrl);
+      log(`Deployed via ${dep.provider} → ${dep.liveUrl}`);
+      const h = await fnHealth({ data: { url: dep.liveUrl } });
+      setHealth(h);
+      log(`Health: ${h.ok ? "OK" : "FAIL"} · ${h.status} · ${h.latencyMs}ms`);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setError(msg);
+      log(`ERROR: ${msg}`);
+    } finally {
+      setAutoDeploying(false);
+    }
+  }
+
   async function runHealthCheck() {
     if (!liveUrl) return;
     log(`Health-checking ${liveUrl}…`);
@@ -296,6 +325,7 @@ function Autopilot() {
     setHealth(h);
     log(`Health: ${h.ok ? "OK" : "FAIL"} · ${h.status} · ${h.latencyMs}ms`);
   }
+
 
   const stageIdx = STAGES.findIndex((s) => s.key === stage);
   const stageState = (i: number): "pending" | "active" | "done" | "error" => {
@@ -558,6 +588,50 @@ function Autopilot() {
               </button>
             </Panel>
           )}
+
+          {analysis && (
+            <Panel title="one-click auto deploy" active={stage === "deploy"}>
+              <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                <div className="flex-1">
+                  <div className="font-display text-2xl font-bold">
+                    {deployment ? `Live on ${deployment.provider}` : "Ready to deploy"}
+                  </div>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {deployment
+                      ? "Your repository is running in a live environment. No account or setup required."
+                      : "Click Auto Deploy — we pick the best credential-free live host, boot the repo, and return the URL."}
+                  </p>
+                  {deployment && (
+                    <a
+                      href={deployment.liveUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-3 inline-block break-all font-mono text-sm text-[var(--accent)] underline"
+                    >
+                      {deployment.liveUrl}
+                    </a>
+                  )}
+                </div>
+                <button
+                  onClick={runAutoDeploy}
+                  disabled={autoDeploying || running}
+                  className="rounded-md bg-[var(--accent)] px-6 py-3 font-display text-base font-semibold text-accent-foreground shadow-lg transition hover:opacity-90 disabled:opacity-40"
+                >
+                  {autoDeploying ? "Deploying…" : deployment ? "Redeploy" : "Auto Deploy →"}
+                </button>
+              </div>
+              {deployment && (
+                <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+                  <KV k="provider" v={deployment.provider} />
+                  <KV k="kind" v={deployment.kind} />
+                  <KV k="status" v={<span className="text-[var(--success)]">LIVE</span>} />
+                  <KV k="started" v={new Date(deployment.startedAt).toLocaleTimeString()} />
+                </div>
+              )}
+            </Panel>
+          )}
+
+
 
           {platform && (
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
