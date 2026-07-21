@@ -1,0 +1,545 @@
+import { createServerFn } from "@tanstack/react-start";
+import { generateText, generateObject } from "ai";
+import { z } from "zod";
+import { createLovableAiGatewayProvider } from "./ai-gateway.server";
+
+const MODEL = "google/gemini-3-flash-preview";
+
+function gateway() {
+  const key = process.env.LOVABLE_API_KEY;
+  if (!key) throw new Error("Missing LOVABLE_API_KEY");
+  return createLovableAiGatewayProvider(key);
+}
+
+// ---------- GitHub helpers ----------
+
+function parseRepo(input: string): { owner: string; repo: string } {
+  const cleaned = input.trim().replace(/\.git$/, "");
+  const m =
+    cleaned.match(/github\.com[/:]([^/]+)\/([^/#?]+)/) ||
+    cleaned.match(/^([^/]+)\/([^/#?]+)$/);
+  if (!m) throw new Error("Invalid GitHub repository. Use owner/repo or a github.com URL.");
+  return { owner: m[1], repo: m[2] };
+}
+
+async function gh(path: string): Promise<Response> {
+  const headers: Record<string, string> = {
+    Accept: "application/vnd.github+json",
+    "User-Agent": "auto-deploy-ai",
+  };
+  const token = process.env.GITHUB_TOKEN;
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return fetch(`https://api.github.com${path}`, { headers });
+}
+
+async function fetchRepoMeta(owner: string, repo: string) {
+  const res = await gh(`/repos/${owner}/${repo}`);
+  if (!res.ok) throw new Error(`Repo not found or private: ${owner}/${repo} (${res.status})`);
+  return res.json() as Promise<{
+    default_branch: string;
+    description: string | null;
+    stargazers_count: number;
+    language: string | null;
+    html_url: string;
+    full_name: string;
+    pushed_at: string;
+    size: number;
+    license: { spdx_id?: string; name?: string } | null;
+  }>;
+}
+
+async function fetchTree(owner: string, repo: string, branch: string) {
+  const res = await gh(`/repos/${owner}/${repo}/git/trees/${branch}?recursive=1`);
+  if (!res.ok) throw new Error(`Failed to load tree (${res.status})`);
+  const data = (await res.json()) as {
+    tree: Array<{ path: string; type: string; size?: number }>;
+    truncated: boolean;
+  };
+  return data;
+}
+
+async function fetchFile(owner: string, repo: string, branch: string, path: string): Promise<string | null> {
+  const url = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${path}`;
+  const res = await fetch(url);
+  if (!res.ok) return null;
+  const text = await res.text();
+  return text.length > 60_000 ? text.slice(0, 60_000) + "\n... [truncated]" : text;
+}
+
+const SIGNAL_FILES = [
+  "package.json",
+  "bun.lock",
+  "pnpm-lock.yaml",
+  "yarn.lock",
+  "requirements.txt",
+  "pyproject.toml",
+  "Pipfile",
+  "poetry.lock",
+  "Gemfile",
+  "go.mod",
+  "Cargo.toml",
+  "composer.json",
+  "pom.xml",
+  "build.gradle",
+  "Dockerfile",
+  "docker-compose.yml",
+  "vercel.json",
+  "netlify.toml",
+  "render.yaml",
+  "railway.toml",
+  "next.config.js",
+  "next.config.mjs",
+  "next.config.ts",
+  "vite.config.ts",
+  "vite.config.js",
+  "nuxt.config.ts",
+  "svelte.config.js",
+  "astro.config.mjs",
+  "remix.config.js",
+  "angular.json",
+  "tsconfig.json",
+  "README.md",
+  ".env.example",
+];
+
+// ---------- Deterministic detection ----------
+
+type Detection = {
+  language: string;
+  framework: string;
+  projectType: string;
+  packageManager: string;
+  buildCommand: string;
+  testCommand: string;
+  runCommand: string;
+  hasDockerfile: boolean;
+  entryPorts: number[];
+  signals: string[];
+};
+
+function detectStack(files: Set<string>, contents: Record<string, string | null>): Detection {
+  const signals: string[] = [];
+  let language = "Unknown";
+  let framework = "Unknown";
+  let projectType = "application";
+  let packageManager = "unknown";
+  let buildCommand = "";
+  let testCommand = "";
+  let runCommand = "";
+
+  const pkg = contents["package.json"];
+  if (pkg) {
+    language = "JavaScript/TypeScript";
+    signals.push("package.json");
+    try {
+      const p = JSON.parse(pkg) as {
+        dependencies?: Record<string, string>;
+        devDependencies?: Record<string, string>;
+        scripts?: Record<string, string>;
+        packageManager?: string;
+      };
+      const deps = { ...(p.dependencies ?? {}), ...(p.devDependencies ?? {}) };
+      if (deps["next"]) framework = "Next.js";
+      else if (deps["@remix-run/react"]) framework = "Remix";
+      else if (deps["nuxt"]) framework = "Nuxt";
+      else if (deps["@sveltejs/kit"]) framework = "SvelteKit";
+      else if (deps["astro"]) framework = "Astro";
+      else if (deps["@angular/core"]) framework = "Angular";
+      else if (deps["@tanstack/react-start"]) framework = "TanStack Start";
+      else if (deps["vite"] && deps["react"]) framework = "Vite + React";
+      else if (deps["react"]) framework = "React";
+      else if (deps["vue"]) framework = "Vue";
+      else if (deps["express"]) framework = "Express";
+      else if (deps["fastify"]) framework = "Fastify";
+      else if (deps["hono"]) framework = "Hono";
+      else if (deps["nestjs"] || deps["@nestjs/core"]) framework = "NestJS";
+      else framework = "Node.js";
+
+      const isServer =
+        deps["express"] || deps["fastify"] || deps["hono"] || deps["@nestjs/core"];
+      projectType = isServer ? "backend-api" : framework === "Next.js" || framework === "Nuxt" || framework === "SvelteKit" || framework === "Remix" || framework === "TanStack Start" ? "fullstack-web" : "frontend-web";
+
+      buildCommand = p.scripts?.build ? "npm run build" : "";
+      testCommand = p.scripts?.test ? "npm test" : "";
+      runCommand = p.scripts?.start ? "npm start" : p.scripts?.dev ? "npm run dev" : "";
+
+      if (files.has("bun.lock") || files.has("bun.lockb")) packageManager = "bun";
+      else if (files.has("pnpm-lock.yaml")) packageManager = "pnpm";
+      else if (files.has("yarn.lock")) packageManager = "yarn";
+      else packageManager = "npm";
+    } catch {
+      /* noop */
+    }
+  } else if (files.has("requirements.txt") || files.has("pyproject.toml") || files.has("Pipfile")) {
+    language = "Python";
+    packageManager = files.has("poetry.lock") ? "poetry" : files.has("Pipfile") ? "pipenv" : "pip";
+    signals.push("python manifest");
+    const req = (contents["requirements.txt"] ?? "") + (contents["pyproject.toml"] ?? "");
+    if (/django/i.test(req)) framework = "Django";
+    else if (/flask/i.test(req)) framework = "Flask";
+    else if (/fastapi/i.test(req)) framework = "FastAPI";
+    else framework = "Python";
+    projectType = "backend-api";
+    buildCommand = "";
+    testCommand = /pytest/i.test(req) ? "pytest" : "";
+    runCommand = framework === "FastAPI" ? "uvicorn main:app --host 0.0.0.0 --port 8000" : framework === "Django" ? "python manage.py runserver 0.0.0.0:8000" : framework === "Flask" ? "flask run --host=0.0.0.0" : "python main.py";
+  } else if (files.has("go.mod")) {
+    language = "Go";
+    framework = "Go";
+    packageManager = "go modules";
+    projectType = "backend-api";
+    buildCommand = "go build ./...";
+    testCommand = "go test ./...";
+    runCommand = "./app";
+    signals.push("go.mod");
+  } else if (files.has("Cargo.toml")) {
+    language = "Rust";
+    framework = "Cargo";
+    packageManager = "cargo";
+    projectType = "backend-api";
+    buildCommand = "cargo build --release";
+    testCommand = "cargo test";
+    runCommand = "./target/release/app";
+    signals.push("Cargo.toml");
+  } else if (files.has("Gemfile")) {
+    language = "Ruby";
+    framework = /rails/i.test(contents["Gemfile"] ?? "") ? "Rails" : "Ruby";
+    packageManager = "bundler";
+    projectType = "backend-api";
+    signals.push("Gemfile");
+  } else if (files.has("pom.xml") || files.has("build.gradle")) {
+    language = "Java";
+    framework = "Java";
+    packageManager = files.has("pom.xml") ? "maven" : "gradle";
+    projectType = "backend-api";
+    signals.push("java manifest");
+  } else if (files.has("composer.json")) {
+    language = "PHP";
+    framework = "PHP";
+    packageManager = "composer";
+    projectType = "backend-api";
+  }
+
+  const hasDockerfile = files.has("Dockerfile");
+  if (hasDockerfile) signals.push("Dockerfile");
+
+  const entryPorts: number[] = [];
+  const df = contents["Dockerfile"];
+  if (df) {
+    const m = df.match(/EXPOSE\s+(\d+)/gi);
+    if (m) m.forEach((x) => entryPorts.push(Number(x.replace(/EXPOSE\s+/i, ""))));
+  }
+  if (entryPorts.length === 0) {
+    if (framework === "Next.js" || framework === "Nuxt") entryPorts.push(3000);
+    else if (framework === "FastAPI" || framework === "Django") entryPorts.push(8000);
+    else if (framework === "Flask") entryPorts.push(5000);
+    else if (projectType.includes("backend")) entryPorts.push(8080);
+    else entryPorts.push(3000);
+  }
+
+  return {
+    language,
+    framework,
+    projectType,
+    packageManager,
+    buildCommand,
+    testCommand,
+    runCommand,
+    hasDockerfile,
+    entryPorts,
+    signals,
+  };
+}
+
+// ---------- Server functions ----------
+
+export const analyzeRepo = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) => z.object({ repo: z.string().min(3) }).parse(data))
+  .handler(async ({ data }) => {
+    const { owner, repo } = parseRepo(data.repo);
+    const meta = await fetchRepoMeta(owner, repo);
+    const tree = await fetchTree(owner, repo, meta.default_branch);
+    const paths = tree.tree.filter((t) => t.type === "blob").map((t) => t.path);
+    const files = new Set(paths.map((p) => p.split("/").pop() || p));
+
+    const contents: Record<string, string | null> = {};
+    await Promise.all(
+      SIGNAL_FILES.filter((f) => paths.includes(f)).map(async (f) => {
+        contents[f] = await fetchFile(owner, repo, meta.default_branch, f);
+      }),
+    );
+
+    const detection = detectStack(files, contents);
+
+    // Top-level structure summary
+    const topDirs = Array.from(
+      new Set(paths.map((p) => p.split("/")[0]).filter((p) => !p.includes("."))),
+    ).slice(0, 40);
+
+    return {
+      owner,
+      repo,
+      meta: {
+        fullName: meta.full_name,
+        description: meta.description,
+        stars: meta.stargazers_count,
+        defaultBranch: meta.default_branch,
+        primaryLanguage: meta.language,
+        htmlUrl: meta.html_url,
+        pushedAt: meta.pushed_at,
+        sizeKb: meta.size,
+        license: meta.license?.spdx_id ?? meta.license?.name ?? null,
+      },
+      fileCount: paths.length,
+      truncated: tree.truncated,
+      topDirs,
+      detection,
+      readme: contents["README.md"] ?? null,
+      manifests: contents,
+    };
+  });
+
+// ---------- AI Review ----------
+
+const ReviewSchema = z.object({
+  summary: z.string(),
+  overallScore: z.number().min(0).max(100),
+  issues: z.array(
+    z.object({
+      severity: z.enum(["critical", "high", "medium", "low", "info"]),
+      category: z.enum(["bug", "security", "code-smell", "dependency", "configuration", "performance"]),
+      title: z.string(),
+      file: z.string().nullable(),
+      description: z.string(),
+      suggestedFix: z.string(),
+    }),
+  ),
+  strengths: z.array(z.string()),
+});
+
+export const reviewCode = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) =>
+    z
+      .object({
+        repo: z.string(),
+        detection: z.any(),
+        manifests: z.record(z.string(), z.string().nullable()),
+        readme: z.string().nullable(),
+        topDirs: z.array(z.string()),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => {
+    const g = gateway();
+    const manifestBlob = Object.entries(data.manifests)
+      .filter(([, v]) => v)
+      .map(([k, v]) => `--- ${k} ---\n${v}`)
+      .join("\n\n")
+      .slice(0, 40_000);
+
+    const { object } = await generateObject({
+      model: g(MODEL),
+      schema: ReviewSchema,
+      prompt: `You are a senior code reviewer. Review this repository based on its manifests and detected stack.
+
+Repo: ${data.repo}
+Detected: ${JSON.stringify(data.detection)}
+Top-level dirs: ${data.topDirs.join(", ")}
+
+README (excerpt):
+${(data.readme ?? "").slice(0, 4000)}
+
+Manifest files:
+${manifestBlob}
+
+Identify concrete issues: bugs likely from misconfig, security issues (exposed secrets, weak deps, missing auth), code smells inferrable from structure, outdated/insecure dependencies (name specific packages/versions if visible), configuration issues, and performance concerns. Provide 4-10 issues with actionable suggestedFix. Score 0-100 for overall production readiness.`,
+    });
+
+    return object;
+  });
+
+// ---------- Fixes ----------
+
+const FixesSchema = z.object({
+  fixes: z.array(
+    z.object({
+      issueTitle: z.string(),
+      file: z.string(),
+      action: z.enum(["create", "modify", "delete"]),
+      description: z.string(),
+      diff: z.string(),
+      safe: z.boolean(),
+    }),
+  ),
+});
+
+export const proposeFixes = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) =>
+    z.object({ review: z.any(), detection: z.any() }).parse(data),
+  )
+  .handler(async ({ data }) => {
+    const g = gateway();
+    const { object } = await generateObject({
+      model: g(MODEL),
+      schema: FixesSchema,
+      prompt: `Given these code review findings and detected stack, propose safe, minimal fixes as unified-diff-style patches or full-file replacements. Mark fixes safe=true only when there is no risk of breaking behavior.
+
+Detection: ${JSON.stringify(data.detection)}
+Review: ${JSON.stringify(data.review)}
+
+Return 3-8 concrete fixes with actual code in the diff field.`,
+    });
+    return object;
+  });
+
+// ---------- Tests / Build inference ----------
+
+const BuildPlanSchema = z.object({
+  installCommand: z.string(),
+  buildCommand: z.string(),
+  testCommand: z.string(),
+  startCommand: z.string(),
+  nodeVersion: z.string().nullable(),
+  envVars: z.array(z.string()),
+  buildStatus: z.enum(["will-succeed", "risky", "will-fail"]),
+  testStatus: z.enum(["will-pass", "risky", "no-tests", "will-fail"]),
+  reasoning: z.string(),
+});
+
+export const planBuild = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) =>
+    z.object({ detection: z.any(), manifests: z.record(z.string(), z.string().nullable()) }).parse(data),
+  )
+  .handler(async ({ data }) => {
+    const g = gateway();
+    const manifestBlob = Object.entries(data.manifests)
+      .filter(([, v]) => v)
+      .map(([k, v]) => `--- ${k} ---\n${v}`)
+      .join("\n\n")
+      .slice(0, 30_000);
+
+    const { object } = await generateObject({
+      model: g(MODEL),
+      schema: BuildPlanSchema,
+      prompt: `Determine exact commands to install, build, test, and start this project. Predict likely build/test outcome from the manifests. List required env vars.
+
+Detection: ${JSON.stringify(data.detection)}
+Manifests:
+${manifestBlob}`,
+    });
+    return object;
+  });
+
+// ---------- Dockerfile generation ----------
+
+export const generateDockerfile = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) =>
+    z
+      .object({
+        detection: z.any(),
+        buildPlan: z.any(),
+        hasDockerfile: z.boolean(),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => {
+    const g = gateway();
+    const { text } = await generateText({
+      model: g(MODEL),
+      prompt: `Generate a production-ready multi-stage Dockerfile for this project. Return ONLY the Dockerfile contents, no markdown fences, no commentary.
+
+Detection: ${JSON.stringify(data.detection)}
+Build plan: ${JSON.stringify(data.buildPlan)}
+Existing Dockerfile: ${data.hasDockerfile ? "yes (improve it)" : "no"}
+
+Requirements:
+- Use official minimal base images
+- Multi-stage where useful
+- Non-root user
+- EXPOSE the correct port
+- Healthcheck if applicable
+- Layer caching for deps`,
+    });
+    return { dockerfile: text.replace(/^```(?:dockerfile)?\n?/i, "").replace(/```$/i, "").trim() };
+  });
+
+// ---------- Platform selection ----------
+
+const PlatformSchema = z.object({
+  platform: z.enum(["Vercel", "Netlify", "Render", "Railway", "Fly.io", "Cloudflare Pages", "Cloudflare Workers"]),
+  reason: z.string(),
+  alternatives: z.array(z.object({ name: z.string(), reason: z.string() })),
+  deployUrl: z.string(),
+  cliCommand: z.string(),
+  estimatedCost: z.string(),
+});
+
+export const selectPlatform = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) =>
+    z.object({ detection: z.any(), repo: z.string() }).parse(data),
+  )
+  .handler(async ({ data }) => {
+    const g = gateway();
+    const { owner, repo } = parseRepo(data.repo);
+    const repoUrl = `https://github.com/${owner}/${repo}`;
+    const { object } = await generateObject({
+      model: g(MODEL),
+      schema: PlatformSchema,
+      prompt: `Choose the best deployment platform for this project. Return one-click deployUrl using the repo URL when possible.
+
+Detection: ${JSON.stringify(data.detection)}
+Repo URL: ${repoUrl}
+
+Guidance:
+- Next.js / Vite frontend / static -> Vercel (deployUrl: https://vercel.com/new/clone?repository-url=${encodeURIComponent(repoUrl)})
+- Node/Python API -> Render (deployUrl: https://render.com/deploy?repo=${encodeURIComponent(repoUrl)})
+- Docker/Go/Rust -> Railway (deployUrl: https://railway.app/new/template?template=${encodeURIComponent(repoUrl)})
+- Static/CDN edge -> Cloudflare Pages
+Provide the cliCommand to deploy from a local clone.`,
+    });
+    return object;
+  });
+
+// ---------- Health check ----------
+
+export const healthCheck = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) => z.object({ url: z.string().url() }).parse(data))
+  .handler(async ({ data }) => {
+    const start = Date.now();
+    try {
+      const res = await fetch(data.url, { method: "GET", redirect: "follow" });
+      const ms = Date.now() - start;
+      const bodySample = (await res.text()).slice(0, 400);
+      return {
+        ok: res.ok,
+        status: res.status,
+        latencyMs: ms,
+        contentType: res.headers.get("content-type"),
+        bodySample,
+      };
+    } catch (e) {
+      return {
+        ok: false,
+        status: 0,
+        latencyMs: Date.now() - start,
+        contentType: null,
+        bodySample: e instanceof Error ? e.message : String(e),
+      };
+    }
+  });
+
+// ---------- Final report ----------
+
+export const generateReport = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) => z.object({ pipeline: z.any() }).parse(data))
+  .handler(async ({ data }) => {
+    const g = gateway();
+    const { text } = await generateText({
+      model: g(MODEL),
+      prompt: `Write a professional deployment report in Markdown for this pipeline run. Include: executive summary, project analysis, code review highlights, fixes applied, build/test results, chosen platform + rationale, deployment status, health check, live URL, and next steps. Be concise and factual.
+
+Pipeline data:
+${JSON.stringify(data.pipeline).slice(0, 40_000)}`,
+    });
+    return { markdown: text };
+  });
