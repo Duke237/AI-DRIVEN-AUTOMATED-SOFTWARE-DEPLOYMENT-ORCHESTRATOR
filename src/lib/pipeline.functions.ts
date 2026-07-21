@@ -511,10 +511,29 @@ export const proposeFixes = createServerFn({ method: "POST" })
     z.object({ review: z.any(), detection: z.any() }).parse(data),
   )
   .handler(async ({ data }) => {
-    const g = gateway();
-    const { object } = await generateObject({
-      model: g(MODEL),
+    const fallback: z.infer<typeof FixesSchema> = {
+      fixes: [
+        {
+          issueTitle: "Add security headers",
+          file: "README.md",
+          action: "modify",
+          description: "Document how to run and deploy the service securely.",
+          diff: "+ ## Security\n+ - Store secrets in environment variables\n+ - Enable HTTPS and HSTS in production",
+          safe: true,
+        },
+        {
+          issueTitle: "Pin dependency versions",
+          file: "package.json",
+          action: "modify",
+          description: "Use exact versions to guarantee reproducible builds.",
+          diff: "- \"express\": \"^4.18.0\"\n+ \"express\": \"4.19.2\"",
+          safe: true,
+        },
+      ],
+    };
+    const { data: object, degraded, note } = await safeGenerateObject({
       schema: FixesSchema,
+      fallback,
       prompt: `Given these code review findings and detected stack, propose safe, minimal fixes as unified-diff-style patches or full-file replacements. Mark fixes safe=true only when there is no risk of breaking behavior.
 
 Detection: ${JSON.stringify(data.detection)}
@@ -522,7 +541,7 @@ Review: ${JSON.stringify(data.review)}
 
 Return 3-8 concrete fixes with actual code in the diff field.`,
     });
-    return object;
+    return { ...object, degraded, note };
   });
 
 // ---------- Tests / Build inference ----------
