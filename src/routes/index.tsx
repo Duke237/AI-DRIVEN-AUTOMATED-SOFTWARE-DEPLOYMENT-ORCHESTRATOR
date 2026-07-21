@@ -170,6 +170,8 @@ function Autopilot() {
   const [platform, setPlatform] = useState<any>(null);
   const [health, setHealth] = useState<any>(null);
   const [report, setReport] = useState<string>("");
+  const [deployment, setDeployment] = useState<any>(null);
+  const [autoDeploying, setAutoDeploying] = useState(false);
 
   const fnAnalyze = useServerFn(analyzeRepo);
   const fnReview = useServerFn(reviewCode);
@@ -179,6 +181,7 @@ function Autopilot() {
   const fnPlatform = useServerFn(selectPlatform);
   const fnHealth = useServerFn(healthCheck);
   const fnReport = useServerFn(generateReport);
+  const fnAutoDeploy = useServerFn(autoDeploy);
 
   const logsRef = useRef<HTMLDivElement>(null);
   const [logs, setLogs] = useState<string[]>([]);
