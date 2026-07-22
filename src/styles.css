@@ -129,3 +129,29 @@
   text-transform: uppercase;
   color: var(--muted-foreground);
 }
+
+/* Isometric SVG animations */
+@keyframes iso-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+@keyframes iso-dash {
+  to { stroke-dashoffset: -24; }
+}
+@keyframes iso-pulse {
+  0%, 100% { opacity: 0.5; r: 3; }
+  50% { opacity: 1; r: 5; }
+}
+@keyframes iso-spin-slow {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes fade-in-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.iso-float { animation: iso-float 4s ease-in-out infinite; transform-origin: center; transform-box: fill-box; }
+.iso-dash { stroke-dasharray: 4 4; animation: iso-dash 6s linear infinite; }
+.iso-pulse { animation: iso-pulse 2.4s ease-in-out infinite; }
+.iso-spin { animation: iso-spin-slow 14s linear infinite; transform-origin: center; transform-box: fill-box; }
+.fade-in-up { animation: fade-in-up 0.4s ease-out both; }

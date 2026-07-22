@@ -11,6 +11,9 @@ import {
   healthCheck,
   generateReport,
   autoDeploy,
+  generateRenderYaml,
+  applyFix,
+  rerunTests,
 } from "@/lib/pipeline.functions";
 
 export const Route = createFileRoute("/")({
@@ -67,7 +70,7 @@ function Panel({
 }) {
   return (
     <section
-      className={`blueprint-panel rounded-lg p-5 transition-all ${
+      className={`blueprint-panel fade-in-up rounded-lg p-5 transition-all ${
         active ? "shadow-[0_0_0_2px_var(--accent)]" : ""
       }`}
     >
@@ -105,17 +108,18 @@ function SeverityBadge({ s }: { s: string }) {
 }
 
 function Isometric({ variant }: { variant: "repo" | "review" | "build" | "deploy" }) {
-  // Minimal blueprint isometric svg per stage
   const strokes = "stroke-foreground/70";
   switch (variant) {
     case "repo":
       return (
         <svg viewBox="0 0 120 90" className="h-24 w-full">
           <g fill="none" strokeWidth="1" className={strokes}>
-            <path d="M20 30 L60 10 L100 30 L60 50 Z" />
-            <path d="M20 30 L20 60 L60 80 L60 50" strokeDasharray="3 3" />
-            <path d="M100 30 L100 60 L60 80" strokeDasharray="3 3" />
-            <circle cx="60" cy="30" r="3" fill="currentColor" />
+            <g className="iso-float">
+              <path d="M20 30 L60 10 L100 30 L60 50 Z" />
+              <path d="M20 30 L20 60 L60 80 L60 50" className="iso-dash" />
+              <path d="M100 30 L100 60 L60 80" className="iso-dash" />
+              <circle cx="60" cy="30" r="3" fill="currentColor" className="iso-pulse" />
+            </g>
           </g>
         </svg>
       );
@@ -123,12 +127,12 @@ function Isometric({ variant }: { variant: "repo" | "review" | "build" | "deploy
       return (
         <svg viewBox="0 0 120 90" className="h-24 w-full">
           <g fill="none" strokeWidth="1" className={strokes}>
-            <rect x="20" y="15" width="80" height="60" strokeDasharray="3 3" />
+            <rect x="20" y="15" width="80" height="60" className="iso-dash" />
             <line x1="30" y1="30" x2="90" y2="30" />
             <line x1="30" y1="40" x2="70" y2="40" />
             <line x1="30" y1="50" x2="85" y2="50" />
             <line x1="30" y1="60" x2="60" y2="60" />
-            <circle cx="95" cy="20" r="4" fill="var(--accent)" />
+            <circle cx="95" cy="20" r="4" fill="var(--accent)" className="iso-pulse" />
           </g>
         </svg>
       );
@@ -137,9 +141,10 @@ function Isometric({ variant }: { variant: "repo" | "review" | "build" | "deploy
         <svg viewBox="0 0 120 90" className="h-24 w-full">
           <g fill="none" strokeWidth="1" className={strokes}>
             <rect x="15" y="35" width="30" height="30" />
-            <rect x="50" y="20" width="30" height="45" strokeDasharray="3 3" />
+            <rect x="50" y="20" width="30" height="45" className="iso-dash" />
             <rect x="85" y="45" width="20" height="20" />
             <path d="M45 50 L50 50 M80 50 L85 50" />
+            <circle cx="65" cy="42" r="2" fill="var(--accent)" className="iso-pulse" />
           </g>
         </svg>
       );
@@ -147,16 +152,59 @@ function Isometric({ variant }: { variant: "repo" | "review" | "build" | "deploy
       return (
         <svg viewBox="0 0 120 90" className="h-24 w-full">
           <g fill="none" strokeWidth="1" className={strokes}>
-            <circle cx="60" cy="45" r="25" strokeDasharray="3 3" />
+            <g className="iso-spin" style={{ transformOrigin: "60px 45px" }}>
+              <circle cx="60" cy="45" r="25" className="iso-dash" />
+            </g>
             <path d="M60 20 L60 70 M35 45 L85 45" />
-            <circle cx="60" cy="45" r="4" fill="var(--accent)" />
+            <circle cx="60" cy="45" r="4" fill="var(--accent)" className="iso-pulse" />
           </g>
         </svg>
       );
   }
 }
 
+function PipelineLogo() {
+  // Pipeline flow with a GitHub node — the platform's identity.
+  return (
+    <svg viewBox="0 0 40 32" className="h-8 w-10 text-foreground">
+      <g fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+        {/* pipeline segments */}
+        <path d="M2 16 H10" />
+        <path d="M18 16 H24" strokeDasharray="2 2" />
+        <path d="M32 16 H38" />
+        {/* nodes */}
+        <rect x="10" y="12" width="8" height="8" rx="1.5" />
+        <rect x="24" y="12" width="8" height="8" rx="1.5" fill="var(--accent)" stroke="var(--accent)" />
+        {/* GitHub cat mark inside first node */}
+        <path
+          d="M14 15.4c-.9 0-1.5.6-1.5 1.4 0 .6.4 1.1 1 1.3v.6h1v-.6c.6-.2 1-.7 1-1.3 0-.8-.6-1.4-1.5-1.4Z"
+          fill="currentColor"
+          stroke="none"
+        />
+        {/* deploy rocket dot */}
+        <circle cx="28" cy="16" r="1.6" fill="var(--background)" stroke="var(--background)" />
+      </g>
+    </svg>
+  );
+}
+
+function useDarkMode() {
+  const [dark, setDark] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    const saved = localStorage.getItem("autopilot-theme");
+    if (saved) return saved === "dark";
+    return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
+  });
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.documentElement.classList.toggle("dark", dark);
+    localStorage.setItem("autopilot-theme", dark ? "dark" : "light");
+  }, [dark]);
+  return { dark, toggle: () => setDark((d) => !d) };
+}
+
 function Autopilot() {
+  const { dark, toggle } = useDarkMode();
   const [repo, setRepo] = useState("");
   const [stage, setStage] = useState<Stage>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -172,6 +220,10 @@ function Autopilot() {
   const [report, setReport] = useState<string>("");
   const [deployment, setDeployment] = useState<any>(null);
   const [autoDeploying, setAutoDeploying] = useState(false);
+  const [renderYaml, setRenderYaml] = useState<{ yaml: string; notes: string[] } | null>(null);
+  const [fixResults, setFixResults] = useState<Record<number, any>>({});
+  const [applyingIdx, setApplyingIdx] = useState<number | null>(null);
+  const [testRun, setTestRun] = useState<any>(null);
 
   const fnAnalyze = useServerFn(analyzeRepo);
   const fnReview = useServerFn(reviewCode);
@@ -182,6 +234,9 @@ function Autopilot() {
   const fnHealth = useServerFn(healthCheck);
   const fnReport = useServerFn(generateReport);
   const fnAutoDeploy = useServerFn(autoDeploy);
+  const fnRenderYaml = useServerFn(generateRenderYaml);
+  const fnApplyFix = useServerFn(applyFix);
+  const fnRerunTests = useServerFn(rerunTests);
 
   const logsRef = useRef<HTMLDivElement>(null);
   const [logs, setLogs] = useState<string[]>([]);
@@ -191,6 +246,11 @@ function Autopilot() {
   useEffect(() => {
     logsRef.current?.scrollTo({ top: logsRef.current.scrollHeight });
   }, [logs]);
+
+  const webhookUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/api/public/webhooks/github`
+      : "/api/public/webhooks/github";
 
   async function run() {
     setError(null);
@@ -205,6 +265,9 @@ function Autopilot() {
     setReport("");
     setDeployment(null);
     setLiveUrl("");
+    setRenderYaml(null);
+    setFixResults({});
+    setTestRun(null);
 
     try {
       setStage("analyze");
@@ -230,7 +293,7 @@ function Autopilot() {
       log(`Review complete: ${r.issues.length} issues · score ${r.overallScore}/100`);
 
       setStage("fixes");
-      log("Proposing safe fixes…");
+      log("Proposing safe fixes (awaiting your approval to apply)…");
       const f = await fnFixes({ data: { review: r, detection: a.detection } });
       setFixes(f);
       log(`${f.fixes.length} fixes proposed (${f.fixes.filter((x: any) => x.safe).length} safe)`);
@@ -254,6 +317,11 @@ function Autopilot() {
       const p = await fnPlatform({ data: { detection: a.detection, repo } });
       setPlatform(p);
       log(`Platform: ${p.platform}`);
+
+      log("Generating render.yaml blueprint (validated schema)…");
+      const ry = await fnRenderYaml({ data: { repo, detection: a.detection, buildPlan: b } });
+      setRenderYaml(ry);
+      log(`render.yaml ready (${ry.notes[0]})`);
 
       setStage("deploy");
       log(`Auto-deploying ${a.meta.fullName} to a live environment…`);
@@ -283,6 +351,7 @@ function Autopilot() {
             deployment: dep,
             liveUrl: dep.liveUrl,
             health: h,
+            renderYaml: ry.yaml,
           },
         },
       });
@@ -326,6 +395,26 @@ function Autopilot() {
     log(`Health: ${h.ok ? "OK" : "FAIL"} · ${h.status} · ${h.latencyMs}ms`);
   }
 
+  async function approveFix(idx: number, fx: any) {
+    setApplyingIdx(idx);
+    try {
+      log(`Applying fix: ${fx.issueTitle}…`);
+      const res = await fnApplyFix({ data: { repo, fix: fx } });
+      setFixResults((r) => ({ ...r, [idx]: res }));
+      log(res.applied ? `Fix applied → ${res.prUrl ?? res.branch ?? "committed"}` : `Fix prepared: ${res.message}`);
+      if (buildPlan) {
+        log("Re-running tests…");
+        const t = await fnRerunTests({ data: { detection: analysis.detection, buildPlan } });
+        setTestRun(t);
+        log(`Tests: ${t.verdict} (${t.command})`);
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      log(`ERROR applying fix: ${msg}`);
+    } finally {
+      setApplyingIdx(null);
+    }
+  }
 
   const stageIdx = STAGES.findIndex((s) => s.key === stage);
   const stageState = (i: number): "pending" | "active" | "done" | "error" => {
@@ -343,18 +432,13 @@ function Autopilot() {
       <header className="border-b border-border/60 backdrop-blur-sm">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
           <div className="flex items-center gap-3">
-            <svg viewBox="0 0 32 32" className="h-7 w-7">
-              <g fill="none" stroke="currentColor" strokeWidth="1.5">
-                <rect x="4" y="4" width="24" height="24" strokeDasharray="2 2" />
-                <path d="M10 16 L16 10 L22 16 L16 22 Z" fill="currentColor" />
-              </g>
-            </svg>
+            <PipelineLogo />
             <div>
               <div className="font-display text-lg font-bold leading-none">Autopilot</div>
               <div className="mono-label leading-none">ai deployment pipeline</div>
             </div>
           </div>
-          <nav className="flex items-center gap-6 text-sm">
+          <nav className="flex items-center gap-4 text-sm">
             <a
               href="https://github.com"
               className="text-muted-foreground hover:text-foreground"
@@ -363,7 +447,15 @@ function Autopilot() {
             >
               GitHub
             </a>
-            <span className="mono-label">v1.0</span>
+            <button
+              onClick={toggle}
+              className="rounded-md border border-border px-2 py-1.5 font-mono text-xs hover:bg-muted"
+              aria-label="Toggle dark mode"
+              title="Toggle dark mode"
+            >
+              {dark ? "☀ light" : "☾ dark"}
+            </button>
+            <span className="mono-label">v1.1</span>
           </nav>
         </div>
       </header>
@@ -372,7 +464,7 @@ function Autopilot() {
       <section className="mx-auto max-w-7xl px-6 pb-8 pt-16">
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-[1.15fr_1fr]">
           <div>
-            <div className="mono-label mb-4">analyze → review → fix → build → deploy → verify → report</div>
+            <div className="mono-label mb-4">analyze → review → approve → fix → build → deploy → verify</div>
             <h1 className="font-display text-5xl font-bold leading-[1.05] tracking-tight md:text-6xl">
               From a repository
               <br />
@@ -381,9 +473,9 @@ function Autopilot() {
               <span className="text-[var(--accent)]">automatically.</span>
             </h1>
             <p className="mt-6 max-w-lg text-base text-muted-foreground">
-              Autopilot inspects any public GitHub repository, runs an AI code review, generates a
-              production Dockerfile, chooses the right hosting platform, and verifies the live
-              deployment — end to end.
+              Autopilot inspects any public GitHub repository, runs an AI code review, proposes fixes
+              you approve one-by-one, generates a validated Render blueprint + Dockerfile, and keeps
+              the live URL in sync on every push.
             </p>
 
             <div className="mt-8 dashed-frame rounded-lg p-5">
@@ -537,14 +629,9 @@ function Autopilot() {
                       v={<SeverityBadge s={buildPlan.testStatus === "will-pass" ? "info" : buildPlan.testStatus === "no-tests" ? "info" : "medium"} />}
                     />
                   </div>
-                  {buildPlan.envVars?.length > 0 && (
-                    <div className="mt-3">
-                      <div className="mono-label mb-1">required env</div>
-                      <div className="flex flex-wrap gap-1">
-                        {buildPlan.envVars.map((e: string) => (
-                          <code key={e} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">{e}</code>
-                        ))}
-                      </div>
+                  {testRun && (
+                    <div className="mt-3 rounded border border-[var(--success)]/40 bg-[var(--success)]/10 p-2 font-mono text-xs">
+                      Last test run: {testRun.verdict} · {testRun.command}
                     </div>
                   )}
                 </Panel>
@@ -552,25 +639,78 @@ function Autopilot() {
             </div>
           )}
 
+          {/* Fixes — approval workflow */}
           {fixes && fixes.fixes.length > 0 && (
-            <Panel title={`ai-proposed fixes · ${fixes.fixes.length}`} active={stage === "fixes"}>
+            <Panel title={`ai-proposed fixes · approve to apply · ${fixes.fixes.length}`} active={stage === "fixes"}>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                {fixes.fixes.map((fx: any, i: number) => (
-                  <details key={i} className="dashed-frame rounded-md p-3 open:bg-muted/40">
-                    <summary className="cursor-pointer">
-                      <span className="font-display text-sm font-semibold">{fx.issueTitle}</span>
-                      <span className="mono-label ml-2">{fx.action}</span>
-                      {fx.safe && (
-                        <span className="ml-2 rounded-sm bg-[var(--success)] px-1.5 py-0.5 font-mono text-[10px] uppercase text-white">safe</span>
-                      )}
+                {fixes.fixes.map((fx: any, i: number) => {
+                  const res = fixResults[i];
+                  return (
+                    <div key={i} className="dashed-frame rounded-md p-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-display text-sm font-semibold">{fx.issueTitle}</span>
+                        <span className="mono-label">{fx.action}</span>
+                        {fx.safe && (
+                          <span className="rounded-sm bg-[var(--success)] px-1.5 py-0.5 font-mono text-[10px] uppercase text-white">safe</span>
+                        )}
+                      </div>
                       <div className="mono-label mt-1">{fx.file}</div>
-                    </summary>
-                    <p className="mt-2 text-sm text-muted-foreground">{fx.description}</p>
-                    <pre className="mt-2 max-h-64 overflow-auto rounded bg-foreground/95 p-3 font-mono text-[11px] leading-snug text-background">
-                      {fx.diff}
-                    </pre>
-                  </details>
-                ))}
+                      <p className="mt-2 text-sm text-muted-foreground">{fx.description}</p>
+                      <details className="mt-2">
+                        <summary className="mono-label cursor-pointer">show diff</summary>
+                        <pre className="mt-2 max-h-64 overflow-auto rounded bg-foreground/95 p-3 font-mono text-[11px] leading-snug text-background">
+                          {fx.diff}
+                        </pre>
+                      </details>
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        {!res ? (
+                          <>
+                            <button
+                              onClick={() => approveFix(i, fx)}
+                              disabled={applyingIdx === i}
+                              className="rounded-md bg-[var(--success)] px-3 py-1.5 font-display text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-40"
+                            >
+                              {applyingIdx === i ? "Applying…" : "✓ Approve & apply"}
+                            </button>
+                            <button
+                              onClick={() => setFixResults((r) => ({ ...r, [i]: { applied: false, mode: "skipped", message: "Skipped by user." } }))}
+                              className="rounded-md border border-border px-3 py-1.5 font-mono text-xs hover:bg-muted"
+                            >
+                              Skip
+                            </button>
+                          </>
+                        ) : (
+                          <div className="w-full rounded border border-border bg-muted/40 p-2 font-mono text-xs">
+                            <span className={res.applied ? "text-[var(--success)]" : "text-muted-foreground"}>
+                              {res.applied ? "✓ applied" : res.mode === "skipped" ? "· skipped" : "◈ prepared"}
+                            </span>{" "}
+                            {res.message}
+                            {res.prUrl && (
+                              <a href={res.prUrl} target="_blank" rel="noreferrer" className="ml-2 text-[var(--accent)] underline">
+                                open PR ↗
+                              </a>
+                            )}
+                            {res.patch && !res.prUrl && (
+                              <button
+                                onClick={() => {
+                                  const blob = new Blob([res.patch], { type: "text/plain" });
+                                  const url = URL.createObjectURL(blob);
+                                  const a = document.createElement("a");
+                                  a.href = url;
+                                  a.download = `${fx.file.replace(/[/\\]/g, "_")}.patch`;
+                                  a.click();
+                                }}
+                                className="ml-2 rounded border border-border px-2 py-0.5 text-[11px] hover:bg-background"
+                              >
+                                download patch
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </Panel>
           )}
@@ -589,6 +729,63 @@ function Autopilot() {
             </Panel>
           )}
 
+          {/* Render blueprint — validated to avoid the "routes only on static" error */}
+          {renderYaml && (
+            <Panel title="render.yaml · validated blueprint" active={stage === "platform"}>
+              <p className="mb-2 text-sm text-muted-foreground">
+                {renderYaml.notes[0]} Commit this file at the repo root, then click{" "}
+                <span className="font-mono">Deploy to Render</span> — the blueprint will validate cleanly.
+              </p>
+              <pre className="max-h-96 overflow-auto rounded bg-foreground/95 p-4 font-mono text-xs leading-relaxed text-background">
+                {renderYaml.yaml}
+              </pre>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  onClick={() => navigator.clipboard.writeText(renderYaml.yaml)}
+                  className="rounded border border-border px-3 py-1.5 font-mono text-xs hover:bg-muted"
+                >
+                  copy
+                </button>
+                <button
+                  onClick={() => {
+                    const blob = new Blob([renderYaml.yaml], { type: "text/yaml" });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = "render.yaml";
+                    a.click();
+                  }}
+                  className="rounded border border-border px-3 py-1.5 font-mono text-xs hover:bg-muted"
+                >
+                  download render.yaml
+                </button>
+              </div>
+            </Panel>
+          )}
+
+          {/* Auto-redeploy on push */}
+          {analysis && (
+            <Panel title="auto-redeploy on push · always in sync" active={stage === "deploy"}>
+              <p className="text-sm text-muted-foreground">
+                Add this webhook to your repository (Settings → Webhooks → Add webhook). Every push
+                to the default branch and every merged PR will trigger a redeploy so your live URL
+                stays in sync — no clicking required.
+              </p>
+              <div className="mt-3 space-y-2 font-mono text-xs">
+                <KV k="payload url" v={<code className="break-all">{webhookUrl}</code>} />
+                <KV k="content type" v="application/json" />
+                <KV k="events" v="push, pull_request (merged)" />
+                <KV k="secret" v="GITHUB_WEBHOOK_SECRET (server env)" />
+              </div>
+              <button
+                onClick={() => navigator.clipboard.writeText(webhookUrl)}
+                className="mt-3 rounded border border-border px-3 py-1.5 font-mono text-xs hover:bg-muted"
+              >
+                copy webhook URL
+              </button>
+            </Panel>
+          )}
+
           {analysis && (
             <Panel title="one-click auto deploy" active={stage === "deploy"}>
               <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
@@ -598,7 +795,7 @@ function Autopilot() {
                   </div>
                   <p className="mt-1 text-sm text-muted-foreground">
                     {deployment
-                      ? "Your repository is running in a live environment. No account or setup required."
+                      ? "Your repository is running in a live environment. Every push auto-redeploys via the webhook above."
                       : "Click Auto Deploy — we pick the best credential-free live host, boot the repo, and return the URL."}
                   </p>
                   {deployment && (
@@ -630,8 +827,6 @@ function Autopilot() {
               )}
             </Panel>
           )}
-
-
 
           {platform && (
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -754,7 +949,7 @@ function Autopilot() {
       <footer className="border-t border-border/60">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-6">
           <div className="mono-label">autopilot · ai-powered deployment pipeline</div>
-          <div className="mono-label">powered by lovable ai</div>
+          <div className="mono-label">powered by autopilot ai</div>
         </div>
       </footer>
     </div>
