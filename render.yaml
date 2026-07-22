@@ -13,7 +13,11 @@ services:
     # NITRO_PRESET=node-server tells TanStack Start's build to emit a
     # Node.js server bundle at .output/server/index.mjs (instead of the
     # default Cloudflare Workers target).
-    buildCommand: "NITRO_PRESET=node-server npm ci && NITRO_PRESET=node-server npm run build"
+    # We intentionally use `npm install` (not `npm ci`) because this repo
+    # ships a `bun.lock` rather than a `package-lock.json`. `npm ci` would
+    # fail with EUSAGE on Render. `npm install` generates a lockfile on the
+    # fly and installs deterministically enough for a build box.
+    buildCommand: "NITRO_PRESET=node-server npm install --no-audit --no-fund && NITRO_PRESET=node-server npm run build"
     startCommand: "node .output/server/index.mjs"
     healthCheckPath: "/"
     envVars:
