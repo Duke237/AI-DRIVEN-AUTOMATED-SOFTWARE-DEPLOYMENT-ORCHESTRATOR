@@ -224,6 +224,9 @@ function Autopilot() {
   const [fixResults, setFixResults] = useState<Record<number, any>>({});
   const [applyingIdx, setApplyingIdx] = useState<number | null>(null);
   const [testRun, setTestRun] = useState<any>(null);
+  const [ghToken, setGhToken] = useState<string>("");
+  const [tokenPromptIdx, setTokenPromptIdx] = useState<number | null>(null);
+  const [tokenError, setTokenError] = useState<string>("");
 
   const fnAnalyze = useServerFn(analyzeRepo);
   const fnReview = useServerFn(reviewCode);
@@ -395,14 +398,25 @@ function Autopilot() {
     log(`Health: ${h.ok ? "OK" : "FAIL"} · ${h.status} · ${h.latencyMs}ms`);
   }
 
-  async function approveFix(idx: number, fx: any) {
+  async function approveFix(idx: number, fx: any, tokenOverride?: string) {
     setApplyingIdx(idx);
+    setTokenError("");
     try {
       log(`Applying fix: ${fx.issueTitle}…`);
-      const res = await fnApplyFix({ data: { repo, fix: fx } });
+      const token = tokenOverride ?? ghToken;
+      const res = await fnApplyFix({
+        data: { repo, fix: fx, ...(token ? { githubToken: token } : {}) },
+      });
+      if ((res as any).needsToken) {
+        setTokenPromptIdx(idx);
+        setTokenError((res as any).message || "GitHub token required.");
+        log(`Needs GitHub token to apply fix: ${fx.issueTitle}`);
+        return;
+      }
+      setTokenPromptIdx(null);
       setFixResults((r) => ({ ...r, [idx]: res }));
       log(res.applied ? `Fix applied → ${res.prUrl ?? res.branch ?? "committed"}` : `Fix prepared: ${res.message}`);
-      if (buildPlan) {
+      if (buildPlan && res.applied) {
         log("Re-running tests…");
         const t = await fnRerunTests({ data: { detection: analysis.detection, buildPlan } });
         setTestRun(t);
