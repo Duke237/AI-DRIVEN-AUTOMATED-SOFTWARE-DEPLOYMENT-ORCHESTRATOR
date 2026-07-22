@@ -1026,47 +1026,77 @@ export const applyFix = createServerFn({ method: "POST" })
           description: z.string(),
           diff: z.string(),
         }),
+        githubToken: z.string().min(10).optional(),
       })
       .parse(data),
   )
   .handler(async ({ data }) => {
-    const token = process.env.GITHUB_TOKEN;
+    const token = data.githubToken || process.env.GITHUB_TOKEN;
     const { owner, repo } = parseRepo(data.repo);
-    // If no write token, return a downloadable patch instead of a PR.
+    // If no write token, ask the user for one (needsToken) — the UI will
+    // prompt inline, then retry the call with the supplied token.
     if (!token) {
-      const patch = `# Autopilot proposed fix\n# ${data.fix.issueTitle}\n# File: ${data.fix.file}\n# Action: ${data.fix.action}\n# ${data.fix.description}\n\n${data.fix.diff}\n`;
       return {
         applied: false,
-        mode: "patch",
-        patch,
+        mode: "needs-token" as const,
+        needsToken: true,
         message:
-          "No GITHUB_TOKEN with write access is configured on the server. The patch is available for download — apply it locally with `git apply` or paste into the file.",
+          "A GitHub personal access token with repo write access is required to open a pull request. Provide one to apply this fix directly.",
+      };
+    }
+
+    // Validate the token has access to this repo before mutating anything.
+    const authCheck = await fetch(`https://api.github.com/repos/${owner}/${repo}`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github+json",
+        "User-Agent": "auto-deploy-ai",
+      },
+    });
+    if (authCheck.status === 401 || authCheck.status === 403) {
+      return {
+        applied: false,
+        mode: "needs-token" as const,
+        needsToken: true,
+        message:
+          "The token was rejected by GitHub. Make sure it has the `repo` scope (or fine-grained `Contents: read & write` + `Pull requests: read & write`) for this repository.",
+      };
+    }
+    if (authCheck.status === 404) {
+      return {
+        applied: false,
+        mode: "needs-token" as const,
+        needsToken: true,
+        message:
+          "GitHub returned 404 for this repository with the provided token. It may be private and the token lacks access, or the owner/repo is wrong.",
       };
     }
 
     try {
-      // Get default branch head
-      const metaRes = await gh(`/repos/${owner}/${repo}`);
-      if (!metaRes.ok) throw new Error(`repo ${metaRes.status}`);
-      const meta = (await metaRes.json()) as { default_branch: string };
+      // Use the authorized fetcher with the caller's token from here on.
+      const authed = (path: string, init: RequestInit = {}) =>
+        fetch(`https://api.github.com${path}`, {
+          ...init,
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/vnd.github+json",
+            "User-Agent": "auto-deploy-ai",
+            ...(init.body ? { "Content-Type": "application/json" } : {}),
+            ...(init.headers ?? {}),
+          },
+        });
+
+      const meta = (await authCheck.json()) as { default_branch: string };
       const branch = meta.default_branch;
-      const refRes = await gh(`/repos/${owner}/${repo}/git/ref/heads/${branch}`);
+      const refRes = await authed(`/repos/${owner}/${repo}/git/ref/heads/${branch}`);
       if (!refRes.ok) throw new Error(`ref ${refRes.status}`);
       const ref = (await refRes.json()) as { object: { sha: string } };
 
       const newBranch = `autopilot/${Date.now()}-${data.fix.file.replace(/[^a-z0-9]/gi, "-").slice(0, 32)}`;
-      const createRef = await fetch(
-        `https://api.github.com/repos/${owner}/${repo}/git/refs`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: "application/vnd.github+json",
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ ref: `refs/heads/${newBranch}`, sha: ref.object.sha }),
-        },
-      );
+      const createRef = await authed(`/repos/${owner}/${repo}/git/refs`, {
+        method: "POST",
+        body: JSON.stringify({ ref: `refs/heads/${newBranch}`, sha: ref.object.sha }),
+      });
       if (!createRef.ok) throw new Error(`branch ${createRef.status}`);
 
       // Attempt to write the file: if the diff looks like a full file, use it;
@@ -1075,19 +1105,14 @@ export const applyFix = createServerFn({ method: "POST" })
         data.fix.action === "create" || !/^[+\- @]/m.test(data.fix.diff)
           ? data.fix.diff
           : `${data.fix.diff}\n`;
-      const existing = await gh(
+      const existing = await authed(
         `/repos/${owner}/${repo}/contents/${encodeURIComponent(data.fix.file)}?ref=${newBranch}`,
       );
       const sha = existing.ok ? ((await existing.json()) as { sha: string }).sha : undefined;
-      const put = await fetch(
-        `https://api.github.com/repos/${owner}/${repo}/contents/${encodeURIComponent(data.fix.file)}`,
+      const put = await authed(
+        `/repos/${owner}/${repo}/contents/${encodeURIComponent(data.fix.file)}`,
         {
           method: "PUT",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: "application/vnd.github+json",
-            "Content-Type": "application/json",
-          },
           body: JSON.stringify({
             message: `chore(autopilot): ${data.fix.issueTitle}`,
             content: Buffer.from(fileContent, "utf8").toString("base64"),
@@ -1098,13 +1123,8 @@ export const applyFix = createServerFn({ method: "POST" })
       );
       if (!put.ok) throw new Error(`put ${put.status}`);
 
-      const pr = await fetch(`https://api.github.com/repos/${owner}/${repo}/pulls`, {
+      const pr = await authed(`/repos/${owner}/${repo}/pulls`, {
         method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/vnd.github+json",
-          "Content-Type": "application/json",
-        },
         body: JSON.stringify({
           title: `Autopilot: ${data.fix.issueTitle}`,
           head: newBranch,

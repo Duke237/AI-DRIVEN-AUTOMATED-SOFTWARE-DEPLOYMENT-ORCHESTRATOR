@@ -203,6 +203,112 @@ function useDarkMode() {
   return { dark, toggle: () => setDark((d) => !d) };
 }
 
+const RENDER_ENV_DOC = `# ── Autopilot · Render env vars (copy/paste as-is into
+#     Render → your service → Environment) ──────────────────
+#
+# Required. Server-side key for the Lovable AI Gateway (code review + fixes).
+LOVABLE_API_KEY=
+
+# Optional. Personal access token used as the server-wide default when
+# opening pull requests. If unset, users are prompted for their own token
+# in the UI when they click "Approve & apply".
+#   Scope: classic \`repo\`, or fine-grained: Contents R/W + Pull requests R/W
+GITHUB_TOKEN=
+
+# Optional. HMAC secret used by /api/public/webhooks/github to verify
+# incoming push / pull_request events for auto-redeploy. Must match the
+# "Secret" field on your GitHub webhook.
+GITHUB_WEBHOOK_SECRET=
+
+# ── Runtime · these are also set by render.yaml, keep them here as a
+#     safety net so the service starts even without the blueprint ─────
+NODE_VERSION=20
+NODE_ENV=production
+NITRO_PRESET=node-server
+PORT=10000
+`;
+
+function RenderDeployGuide() {
+  const [copied, setCopied] = useState<"env" | null>(null);
+  return (
+    <Panel title="deploy autopilot itself on render · zero-fail guide">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-[1.3fr_1fr]">
+        <div>
+          <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground marker:text-[var(--accent)]">
+            <li>
+              Push this repository to GitHub (the <code className="font-mono">render.yaml</code> at the
+              repo root is already valid — no <code className="font-mono">routes:</code> block).
+            </li>
+            <li>
+              On <a className="text-[var(--accent)] underline" href="https://dashboard.render.com/select-repo?type=blueprint" target="_blank" rel="noreferrer">Render → New → Blueprint</a>,
+              pick the repo. Render reads <code className="font-mono">render.yaml</code> and creates the
+              web service.
+            </li>
+            <li>
+              Open the service → <b>Environment</b> → paste the block on the right. Only fill{" "}
+              <code className="font-mono">LOVABLE_API_KEY</code> to get started; the others are optional.
+            </li>
+            <li>
+              Save. Render builds with{" "}
+              <code className="font-mono">NITRO_PRESET=node-server npm ci && ... npm run build</code>{" "}
+              and starts <code className="font-mono">node .output/server/index.mjs</code>. Health check
+              hits <code className="font-mono">/</code>.
+            </li>
+            <li>
+              After first deploy, copy your live URL and paste the webhook{" "}
+              <code className="font-mono">/api/public/webhooks/github</code> into GitHub → repo → Settings → Webhooks.
+              Every push auto-redeploys.
+            </li>
+          </ol>
+          <div className="mono-label mt-4">build command</div>
+          <code className="mt-1 block break-all rounded bg-muted px-2 py-1.5 font-mono text-xs">
+            NITRO_PRESET=node-server npm ci && NITRO_PRESET=node-server npm run build
+          </code>
+          <div className="mono-label mt-3">start command</div>
+          <code className="mt-1 block break-all rounded bg-muted px-2 py-1.5 font-mono text-xs">
+            node .output/server/index.mjs
+          </code>
+          <div className="mono-label mt-3">health check</div>
+          <code className="mt-1 block break-all rounded bg-muted px-2 py-1.5 font-mono text-xs">
+            /
+          </code>
+        </div>
+        <div>
+          <div className="mono-label mb-2">environment variables · copy/paste</div>
+          <pre className="max-h-96 overflow-auto rounded bg-foreground/95 p-3 font-mono text-[11px] leading-snug text-background">
+            {RENDER_ENV_DOC}
+          </pre>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button
+              onClick={() => {
+                navigator.clipboard.writeText(RENDER_ENV_DOC);
+                setCopied("env");
+                setTimeout(() => setCopied(null), 1500);
+              }}
+              className="rounded border border-border px-3 py-1.5 font-mono text-xs hover:bg-muted"
+            >
+              {copied === "env" ? "copied ✓" : "copy .env block"}
+            </button>
+            <button
+              onClick={() => {
+                const blob = new Blob([RENDER_ENV_DOC], { type: "text/plain" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "autopilot.render.env";
+                a.click();
+              }}
+              className="rounded border border-border px-3 py-1.5 font-mono text-xs hover:bg-muted"
+            >
+              download
+            </button>
+          </div>
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
 function Autopilot() {
   const { dark, toggle } = useDarkMode();
   const [repo, setRepo] = useState("");
@@ -224,6 +330,9 @@ function Autopilot() {
   const [fixResults, setFixResults] = useState<Record<number, any>>({});
   const [applyingIdx, setApplyingIdx] = useState<number | null>(null);
   const [testRun, setTestRun] = useState<any>(null);
+  const [ghToken, setGhToken] = useState<string>("");
+  const [tokenPromptIdx, setTokenPromptIdx] = useState<number | null>(null);
+  const [tokenError, setTokenError] = useState<string>("");
 
   const fnAnalyze = useServerFn(analyzeRepo);
   const fnReview = useServerFn(reviewCode);
@@ -395,14 +504,25 @@ function Autopilot() {
     log(`Health: ${h.ok ? "OK" : "FAIL"} · ${h.status} · ${h.latencyMs}ms`);
   }
 
-  async function approveFix(idx: number, fx: any) {
+  async function approveFix(idx: number, fx: any, tokenOverride?: string) {
     setApplyingIdx(idx);
+    setTokenError("");
     try {
       log(`Applying fix: ${fx.issueTitle}…`);
-      const res = await fnApplyFix({ data: { repo, fix: fx } });
+      const token = tokenOverride ?? ghToken;
+      const res = await fnApplyFix({
+        data: { repo, fix: fx, ...(token ? { githubToken: token } : {}) },
+      });
+      if ((res as any).needsToken) {
+        setTokenPromptIdx(idx);
+        setTokenError((res as any).message || "GitHub token required.");
+        log(`Needs GitHub token to apply fix: ${fx.issueTitle}`);
+        return;
+      }
+      setTokenPromptIdx(null);
       setFixResults((r) => ({ ...r, [idx]: res }));
       log(res.applied ? `Fix applied → ${res.prUrl ?? res.branch ?? "committed"}` : `Fix prepared: ${res.message}`);
-      if (buildPlan) {
+      if (buildPlan && res.applied) {
         log("Re-running tests…");
         const t = await fnRerunTests({ data: { detection: analysis.detection, buildPlan } });
         setTestRun(t);
@@ -430,15 +550,15 @@ function Autopilot() {
     <div className="min-h-screen">
       {/* Header */}
       <header className="border-b border-border/60 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
-          <div className="flex items-center gap-3">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
             <PipelineLogo />
-            <div>
-              <div className="font-display text-lg font-bold leading-none">Autopilot</div>
+            <div className="min-w-0">
+              <div className="truncate font-display text-lg font-bold leading-none">Autopilot</div>
               <div className="mono-label leading-none">ai deployment pipeline</div>
             </div>
           </div>
-          <nav className="flex items-center gap-4 text-sm">
+          <nav className="flex flex-wrap items-center gap-3 text-sm sm:gap-4">
             <a
               href="https://github.com"
               className="text-muted-foreground hover:text-foreground"
@@ -708,6 +828,48 @@ function Autopilot() {
                           </div>
                         )}
                       </div>
+                      {tokenPromptIdx === i && !res && (
+                        <div className="mt-3 rounded-md border border-[var(--accent)]/50 bg-[var(--accent)]/5 p-3">
+                          <div className="mono-label mb-1 text-[var(--accent)]">github token required</div>
+                          <p className="text-xs text-muted-foreground">
+                            {tokenError || "Provide a token with `repo` scope to open a PR."}{" "}
+                            <a
+                              href="https://github.com/settings/tokens/new?scopes=repo&description=Autopilot"
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-[var(--accent)] underline"
+                            >
+                              Create one →
+                            </a>
+                          </p>
+                          <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                            <input
+                              type="password"
+                              value={ghToken}
+                              onChange={(e) => setGhToken(e.target.value)}
+                              placeholder="ghp_… or github_pat_…"
+                              className="flex-1 rounded-md border border-input bg-background px-3 py-2 font-mono text-xs outline-none focus:border-foreground"
+                              autoFocus
+                            />
+                            <button
+                              onClick={() => approveFix(i, fx, ghToken)}
+                              disabled={!ghToken || applyingIdx === i}
+                              className="rounded-md bg-[var(--accent)] px-3 py-2 font-display text-xs font-semibold text-accent-foreground hover:opacity-90 disabled:opacity-40"
+                            >
+                              {applyingIdx === i ? "Applying…" : "Apply with token"}
+                            </button>
+                            <button
+                              onClick={() => { setTokenPromptIdx(null); setTokenError(""); }}
+                              className="rounded-md border border-border px-3 py-2 font-mono text-xs hover:bg-muted"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                          <p className="mt-2 font-mono text-[10px] text-muted-foreground">
+                            Sent once per request over HTTPS to open the PR. Not stored on the server.
+                          </p>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -762,6 +924,9 @@ function Autopilot() {
               </div>
             </Panel>
           )}
+
+      {/* Deploy-Autopilot-on-Render guide — copy/paste ready */}
+      {analysis && <RenderDeployGuide />}
 
           {/* Auto-redeploy on push */}
           {analysis && (

@@ -1,3 +1,7 @@
+# Render.com blueprint for Autopilot (TanStack Start on Nitro/Node).
+# Commit this file at the repo root, then Render → New → Blueprint → pick the repo.
+# Everything below validates cleanly (no `routes:` block — that key is
+# only valid for `runtime: static`).
 services:
   - type: web
     name: autopilot
@@ -6,7 +10,10 @@ services:
     region: oregon
     branch: main
     autoDeploy: true
-    buildCommand: "npm install && npm run build"
+    # NITRO_PRESET=node-server tells TanStack Start's build to emit a
+    # Node.js server bundle at .output/server/index.mjs (instead of the
+    # default Cloudflare Workers target).
+    buildCommand: "NITRO_PRESET=node-server npm ci && NITRO_PRESET=node-server npm run build"
     startCommand: "node .output/server/index.mjs"
     healthCheckPath: "/"
     envVars:
@@ -14,11 +21,20 @@ services:
         value: "20"
       - key: NODE_ENV
         value: production
+      - key: NITRO_PRESET
+        value: node-server
       - key: PORT
         value: "10000"
+      # Required: Lovable AI Gateway key (server-side, used for code review
+      # + fix generation). Set in the Render dashboard, not here.
       - key: LOVABLE_API_KEY
         sync: false
+      # Optional: server-wide GitHub token used as a fallback when a user
+      # applies a fix without supplying their own. If unset, the UI will
+      # ask the user for a token at approve-time.
       - key: GITHUB_TOKEN
         sync: false
+      # Optional: HMAC secret used to verify /api/public/webhooks/github
+      # push/PR events. Set the same value in the GitHub webhook config.
       - key: GITHUB_WEBHOOK_SECRET
         sync: false
