@@ -250,7 +250,7 @@ function RenderDeployGuide() {
             </li>
             <li>
               Save. Render builds with{" "}
-              <code className="font-mono">NITRO_PRESET=node-server npm ci && ... npm run build</code>{" "}
+              <code className="font-mono">NITRO_PRESET=node-server npm install && ... npm run build</code>{" "}
               and starts <code className="font-mono">node .output/server/index.mjs</code>. Health check
               hits <code className="font-mono">/</code>.
             </li>
@@ -262,7 +262,7 @@ function RenderDeployGuide() {
           </ol>
           <div className="mono-label mt-4">build command</div>
           <code className="mt-1 block break-all rounded bg-muted px-2 py-1.5 font-mono text-xs">
-            NITRO_PRESET=node-server npm ci && NITRO_PRESET=node-server npm run build
+            NITRO_PRESET=node-server npm install --no-audit --no-fund && NITRO_PRESET=node-server npm run build
           </code>
           <div className="mono-label mt-3">start command</div>
           <code className="mt-1 block break-all rounded bg-muted px-2 py-1.5 font-mono text-xs">
