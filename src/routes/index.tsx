@@ -819,6 +819,9 @@ function Autopilot() {
             </Panel>
           )}
 
+      {/* Deploy-Autopilot-on-Render guide — copy/paste ready */}
+      {analysis && <RenderDeployGuide />}
+
           {/* Auto-redeploy on push */}
           {analysis && (
             <Panel title="auto-redeploy on push · always in sync" active={stage === "deploy"}>
