@@ -1,18 +1,14 @@
-# Welcome to your Lovable project
+# Autopilot — by hance noubia
 
-This project was built with [Lovable](https://lovable.dev).
+Autopilot is an AI deployment pipeline that analyzes any GitHub repository,
+reviews the code, proposes safe fixes, generates a Dockerfile + Render blueprint,
+and auto-deploys to a live URL — end to end, no manual glue.
 
-## Build with Lovable
-
-Open your project in the [Lovable editor](https://lovable.dev) and keep building.
-
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: connect the project to GitHub and every change made in Lovable is committed straight to your repository.
-- **Full ownership**: this code is yours. Push to your repository and your changes sync back into Lovable, ready for your next prompt.
+Built and maintained by **hance noubia**.
 
 ## Development
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+You need Node.js 20+ (install with [nvm](https://github.com/nvm-sh/nvm#installing-and-updating)).
 
 ```sh
 git clone <this-repository-url>
@@ -20,6 +16,13 @@ cd <repository-name>
 npm i
 npm run dev
 ```
+
+## Deploy on Render
+
+1. Push this repo to GitHub.
+2. On Render → **New → Blueprint**, pick the repo. `render.yaml` is already valid.
+3. In the service's **Environment** tab, add `LOVABLE_API_KEY` (see `key` file at repo root for where to paste it). Optional: `GITHUB_TOKEN`, `GITHUB_WEBHOOK_SECRET`.
+4. Save. Render runs `npm install && npm run build`, then `node .output/server/index.mjs`.
 
 ## Built with
 
