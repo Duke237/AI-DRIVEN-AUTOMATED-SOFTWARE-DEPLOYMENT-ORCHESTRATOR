@@ -722,6 +722,48 @@ function Autopilot() {
                           </div>
                         )}
                       </div>
+                      {tokenPromptIdx === i && !res && (
+                        <div className="mt-3 rounded-md border border-[var(--accent)]/50 bg-[var(--accent)]/5 p-3">
+                          <div className="mono-label mb-1 text-[var(--accent)]">github token required</div>
+                          <p className="text-xs text-muted-foreground">
+                            {tokenError || "Provide a token with `repo` scope to open a PR."}{" "}
+                            <a
+                              href="https://github.com/settings/tokens/new?scopes=repo&description=Autopilot"
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-[var(--accent)] underline"
+                            >
+                              Create one →
+                            </a>
+                          </p>
+                          <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                            <input
+                              type="password"
+                              value={ghToken}
+                              onChange={(e) => setGhToken(e.target.value)}
+                              placeholder="ghp_… or github_pat_…"
+                              className="flex-1 rounded-md border border-input bg-background px-3 py-2 font-mono text-xs outline-none focus:border-foreground"
+                              autoFocus
+                            />
+                            <button
+                              onClick={() => approveFix(i, fx, ghToken)}
+                              disabled={!ghToken || applyingIdx === i}
+                              className="rounded-md bg-[var(--accent)] px-3 py-2 font-display text-xs font-semibold text-accent-foreground hover:opacity-90 disabled:opacity-40"
+                            >
+                              {applyingIdx === i ? "Applying…" : "Apply with token"}
+                            </button>
+                            <button
+                              onClick={() => { setTokenPromptIdx(null); setTokenError(""); }}
+                              className="rounded-md border border-border px-3 py-2 font-mono text-xs hover:bg-muted"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                          <p className="mt-2 font-mono text-[10px] text-muted-foreground">
+                            Sent once per request over HTTPS to open the PR. Not stored on the server.
+                          </p>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
