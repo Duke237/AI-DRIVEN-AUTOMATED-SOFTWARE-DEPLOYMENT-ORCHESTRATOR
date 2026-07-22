@@ -444,15 +444,15 @@ function Autopilot() {
     <div className="min-h-screen">
       {/* Header */}
       <header className="border-b border-border/60 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
-          <div className="flex items-center gap-3">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
             <PipelineLogo />
-            <div>
-              <div className="font-display text-lg font-bold leading-none">Autopilot</div>
+            <div className="min-w-0">
+              <div className="truncate font-display text-lg font-bold leading-none">Autopilot</div>
               <div className="mono-label leading-none">ai deployment pipeline</div>
             </div>
           </div>
-          <nav className="flex items-center gap-4 text-sm">
+          <nav className="flex flex-wrap items-center gap-3 text-sm sm:gap-4">
             <a
               href="https://github.com"
               className="text-muted-foreground hover:text-foreground"
