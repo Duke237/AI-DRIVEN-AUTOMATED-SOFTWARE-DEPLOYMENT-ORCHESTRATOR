@@ -1086,12 +1086,6 @@ function Autopilot() {
         </section>
       )}
 
-      <footer className="border-t border-border/60">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-6">
-          <div className="mono-label">autopilot · ai-powered deployment pipeline</div>
-          <div className="mono-label">powered by autopilot ai</div>
-        </div>
-      </footer>
     </div>
   );
 }
