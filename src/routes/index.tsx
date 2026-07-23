@@ -262,7 +262,7 @@ function RenderDeployGuide() {
           </ol>
           <div className="mono-label mt-4">build command</div>
           <code className="mt-1 block break-all rounded bg-muted px-2 py-1.5 font-mono text-xs">
-            NITRO_PRESET=node-server npm install --no-audit --no-fund && NITRO_PRESET=node-server npm run build
+            NITRO_PRESET=node-server npm install --include=dev --no-audit --no-fund && NITRO_PRESET=node-server npm run build
           </code>
           <div className="mono-label mt-3">start command</div>
           <code className="mt-1 block break-all rounded bg-muted px-2 py-1.5 font-mono text-xs">
