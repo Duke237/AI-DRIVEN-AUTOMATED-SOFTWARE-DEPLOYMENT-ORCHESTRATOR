@@ -474,10 +474,45 @@ function Autopilot() {
       setReport(rep.markdown);
       log("Report ready.");
       setStage("done");
+      try {
+        await fnSave({
+          data: {
+            repo,
+            project_name: a.meta.fullName,
+            language: a.detection.language,
+            framework: a.detection.framework,
+            platform: p.platform,
+            status: "done",
+            live_url: dep.liveUrl,
+            health_ok: h.ok,
+            report_md: rep.markdown,
+            pipeline: { review: r, fixes: f, buildPlan: b, platform: p, deployment: dep, health: h },
+          },
+        });
+        log("Saved to your project history.");
+      } catch (saveErr) {
+        log(`Could not save history: ${saveErr instanceof Error ? saveErr.message : String(saveErr)}`);
+      }
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       setError(msg);
       log(`ERROR: ${msg}`);
+      try {
+        await fnSave({
+          data: {
+            repo,
+            project_name: analysis?.meta?.fullName ?? repo,
+            language: analysis?.detection?.language ?? null,
+            framework: analysis?.detection?.framework ?? null,
+            platform: platform?.platform ?? null,
+            status: "error",
+            live_url: deployment?.liveUrl ?? null,
+            health_ok: health?.ok ?? null,
+            report_md: null,
+            pipeline: { error: msg },
+          },
+        });
+      } catch {}
     }
   }
 
