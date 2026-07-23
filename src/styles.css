@@ -155,3 +155,16 @@
 .iso-pulse { animation: iso-pulse 2.4s ease-in-out infinite; }
 .iso-spin { animation: iso-spin-slow 14s linear infinite; transform-origin: center; transform-box: fill-box; }
 .fade-in-up { animation: fade-in-up 0.4s ease-out both; }
+
+@keyframes typing-bounce {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+  30% { transform: translateY(-4px); opacity: 1; }
+}
+.typing-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--muted-foreground);
+  animation: typing-bounce 1.2s ease-in-out infinite;
+}
