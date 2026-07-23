@@ -15,9 +15,16 @@ import {
   applyFix,
   rerunTests,
 } from "@/lib/pipeline.functions";
+import { saveDeployment } from "@/lib/history.functions";
 
 export const Route = createFileRoute("/_authenticated/deploy")({
   component: Autopilot,
+  head: () => ({
+    meta: [
+      { title: "Deploy New Project · Autopilot" },
+      { name: "description", content: "Analyze, review, build, deploy, and verify any GitHub repository." },
+    ],
+  }),
 });
 
 type Stage =
