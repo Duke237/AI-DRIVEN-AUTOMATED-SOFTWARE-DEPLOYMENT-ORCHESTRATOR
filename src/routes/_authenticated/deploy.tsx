@@ -555,40 +555,8 @@ function Autopilot() {
 
   return (
     <div className="min-h-screen">
-      {/* Header */}
-      <header className="border-b border-border/60 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <PipelineLogo />
-            <div className="min-w-0">
-              <div className="truncate font-display text-lg font-bold leading-none">Autopilot</div>
-              <div className="mono-label leading-none">ai deployment pipeline</div>
-            </div>
-          </div>
-          <nav className="flex flex-wrap items-center gap-3 text-sm sm:gap-4">
-            <a
-              href="https://github.com"
-              className="text-muted-foreground hover:text-foreground"
-              target="_blank"
-              rel="noreferrer"
-            >
-              GitHub
-            </a>
-            <button
-              onClick={toggle}
-              className="rounded-md border border-border px-2 py-1.5 font-mono text-xs hover:bg-muted"
-              aria-label="Toggle dark mode"
-              title="Toggle dark mode"
-            >
-              {dark ? "☀ light" : "☾ dark"}
-            </button>
-            <span className="mono-label">v1.1</span>
-          </nav>
-        </div>
-      </header>
-
       {/* Hero + Input */}
-      <section className="mx-auto max-w-7xl px-6 pb-8 pt-16">
+      <section className="mx-auto max-w-7xl px-6 pb-8 pt-8">
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-[1.15fr_1fr]">
           <div>
             <div className="mono-label mb-4">analyze → review → approve → fix → build → deploy → verify</div>
