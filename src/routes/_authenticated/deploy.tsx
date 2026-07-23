@@ -317,7 +317,7 @@ function RenderDeployGuide() {
 }
 
 function Autopilot() {
-  const { dark, toggle } = useDarkMode();
+  const fnSave = useServerFn(saveDeployment);
   const [repo, setRepo] = useState("");
   const [stage, setStage] = useState<Stage>("idle");
   const [error, setError] = useState<string | null>(null);
