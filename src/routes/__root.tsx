@@ -86,10 +86,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { property: "og:title", content: "Autopilot — AI Deployment Pipeline" },
       {
         property: "og:description",
-        content: "From repository to a live, verified URL — automatically.",
+        content: "Analyze, review, fix, build, containerize, deploy, and verify any GitHub repo with an AI-powered pipeline.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:title", content: "Autopilot — AI Deployment Pipeline" },
+      { name: "twitter:description", content: "Analyze, review, fix, build, containerize, deploy, and verify any GitHub repo with an AI-powered pipeline." },
+      { property: "og:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/8a4b1cac-51b2-4c5e-a493-a1cc863104f7/id-preview-848be5e9--5d103163-a4c7-4a63-af5d-465ad6252df2.lovable.app-1784794523708.png" },
+      { name: "twitter:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/8a4b1cac-51b2-4c5e-a493-a1cc863104f7/id-preview-848be5e9--5d103163-a4c7-4a63-af5d-465ad6252df2.lovable.app-1784794523708.png" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
