@@ -16,7 +16,7 @@ import {
   rerunTests,
 } from "@/lib/pipeline.functions";
 
-export const Route = createFileRoute("/")({
+export const Route = createFileRoute("/_authenticated/deploy")({
   component: Autopilot,
 });
 
