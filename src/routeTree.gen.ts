@@ -21,6 +21,7 @@ import { Route as AuthenticatedProfileRouteImport } from './routes/_authenticate
 import { Route as AuthenticatedHistoryRouteImport } from './routes/_authenticated/history'
 import { Route as AuthenticatedDeployRouteImport } from './routes/_authenticated/deploy'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
+import { Route as AuthenticatedChatbotRouteImport } from './routes/_authenticated/chatbot'
 import { Route as ApiPublicWebhooksGithubRouteImport } from './routes/api/public/webhooks/github'
 
 const ServicesRoute = ServicesRouteImport.update({
@@ -82,6 +83,11 @@ const AuthenticatedDashboardRoute = AuthenticatedDashboardRouteImport.update({
   path: '/dashboard',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedChatbotRoute = AuthenticatedChatbotRouteImport.update({
+  id: '/chatbot',
+  path: '/chatbot',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
 const ApiPublicWebhooksGithubRoute = ApiPublicWebhooksGithubRouteImport.update({
   id: '/api/public/webhooks/github',
   path: '/api/public/webhooks/github',
@@ -95,6 +101,7 @@ export interface FileRoutesByFullPath {
   '/contact': typeof ContactRoute
   '/features': typeof FeaturesRoute
   '/services': typeof ServicesRoute
+  '/chatbot': typeof AuthenticatedChatbotRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/deploy': typeof AuthenticatedDeployRoute
   '/history': typeof AuthenticatedHistoryRoute
@@ -109,6 +116,7 @@ export interface FileRoutesByTo {
   '/contact': typeof ContactRoute
   '/features': typeof FeaturesRoute
   '/services': typeof ServicesRoute
+  '/chatbot': typeof AuthenticatedChatbotRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/deploy': typeof AuthenticatedDeployRoute
   '/history': typeof AuthenticatedHistoryRoute
@@ -125,6 +133,7 @@ export interface FileRoutesById {
   '/contact': typeof ContactRoute
   '/features': typeof FeaturesRoute
   '/services': typeof ServicesRoute
+  '/_authenticated/chatbot': typeof AuthenticatedChatbotRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
   '/_authenticated/deploy': typeof AuthenticatedDeployRoute
   '/_authenticated/history': typeof AuthenticatedHistoryRoute
@@ -141,6 +150,7 @@ export interface FileRouteTypes {
     | '/contact'
     | '/features'
     | '/services'
+    | '/chatbot'
     | '/dashboard'
     | '/deploy'
     | '/history'
@@ -155,6 +165,7 @@ export interface FileRouteTypes {
     | '/contact'
     | '/features'
     | '/services'
+    | '/chatbot'
     | '/dashboard'
     | '/deploy'
     | '/history'
@@ -170,6 +181,7 @@ export interface FileRouteTypes {
     | '/contact'
     | '/features'
     | '/services'
+    | '/_authenticated/chatbot'
     | '/_authenticated/dashboard'
     | '/_authenticated/deploy'
     | '/_authenticated/history'
@@ -275,6 +287,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedDashboardRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/chatbot': {
+      id: '/_authenticated/chatbot'
+      path: '/chatbot'
+      fullPath: '/chatbot'
+      preLoaderRoute: typeof AuthenticatedChatbotRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/api/public/webhooks/github': {
       id: '/api/public/webhooks/github'
       path: '/api/public/webhooks/github'
@@ -286,6 +305,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedRouteChildren {
+  AuthenticatedChatbotRoute: typeof AuthenticatedChatbotRoute
   AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
   AuthenticatedDeployRoute: typeof AuthenticatedDeployRoute
   AuthenticatedHistoryRoute: typeof AuthenticatedHistoryRoute
@@ -294,6 +314,7 @@ interface AuthenticatedRouteChildren {
 }
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
+  AuthenticatedChatbotRoute: AuthenticatedChatbotRoute,
   AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
   AuthenticatedDeployRoute: AuthenticatedDeployRoute,
   AuthenticatedHistoryRoute: AuthenticatedHistoryRoute,
