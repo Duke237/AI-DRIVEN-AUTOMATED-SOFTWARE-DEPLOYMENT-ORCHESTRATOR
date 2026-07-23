@@ -77,21 +77,21 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Autopilot — AI Deployment Pipeline" },
+      { title: "Autopilot — From repository to live URL, automatically" },
       {
         name: "description",
         content:
-          "Analyze, review, fix, build, containerize, deploy, and verify any GitHub repo with an AI-powered pipeline.",
+          "Autopilot is an AI-powered software development and deployment platform. Turn any GitHub repository into a tested, built, deployed, verified, publicly accessible application.",
       },
-      { property: "og:title", content: "Autopilot — AI Deployment Pipeline" },
+      { property: "og:title", content: "Autopilot — From repository to live URL, automatically" },
       {
         property: "og:description",
-        content: "Analyze, review, fix, build, containerize, deploy, and verify any GitHub repo with an AI-powered pipeline.",
+        content: "Autopilot is an AI-powered software development and deployment platform. Turn any GitHub repository into a tested, built, deployed, verified, publicly accessible application.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:title", content: "Autopilot — AI Deployment Pipeline" },
-      { name: "twitter:description", content: "Analyze, review, fix, build, containerize, deploy, and verify any GitHub repo with an AI-powered pipeline." },
+      { name: "twitter:title", content: "Autopilot — From repository to live URL, automatically" },
+      { name: "twitter:description", content: "Autopilot is an AI-powered software development and deployment platform. Turn any GitHub repository into a tested, built, deployed, verified, publicly accessible application." },
       { property: "og:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/8a4b1cac-51b2-4c5e-a493-a1cc863104f7/id-preview-848be5e9--5d103163-a4c7-4a63-af5d-465ad6252df2.lovable.app-1784794523708.png" },
       { name: "twitter:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/8a4b1cac-51b2-4c5e-a493-a1cc863104f7/id-preview-848be5e9--5d103163-a4c7-4a63-af5d-465ad6252df2.lovable.app-1784794523708.png" },
     ],

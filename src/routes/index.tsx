@@ -12,16 +12,16 @@ export const Route = createFileRoute("/")({
         content:
           "Autopilot is an AI-powered software development and deployment platform. Turn any GitHub repository into a tested, built, deployed, verified, publicly accessible application.",
       },
-      { property: "og:title", content: "Autopilot — AI Deployment Platform" },
+      { property: "og:title", content: "Autopilot — From repository to live URL, automatically" },
       {
         property: "og:description",
         content:
-          "AI analysis, code review, safe fixes, automated tests, builds, containerization, intelligent platform selection, deployment, health verification, live URL, and AI report.",
+          "Autopilot is an AI-powered software development and deployment platform. Turn any GitHub repository into a tested, built, deployed, verified, publicly accessible application.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:title", content: "Autopilot — AI Deployment Platform" },
-      { name: "twitter:description", content: "Repository to live URL, automatically." },
+      { name: "twitter:title", content: "Autopilot — From repository to live URL, automatically" },
+      { name: "twitter:description", content: "Autopilot is an AI-powered software development and deployment platform. Turn any GitHub repository into a tested, built, deployed, verified, publicly accessible application." },
     ],
   }),
 });
