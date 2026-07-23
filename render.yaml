@@ -17,7 +17,11 @@ services:
     # ships a `bun.lock` rather than a `package-lock.json`. `npm ci` would
     # fail with EUSAGE on Render. `npm install` generates a lockfile on the
     # fly and installs deterministically enough for a build box.
-    buildCommand: "NITRO_PRESET=node-server npm install --no-audit --no-fund && NITRO_PRESET=node-server npm run build"
+    # NODE_ENV=production makes npm skip devDependencies, but the Vite
+    # build config (`@lovable.dev/vite-tanstack-config`, `vite`, plugins,
+    # `typescript`) lives in devDependencies. Force `--include=dev` so the
+    # build has everything it needs, then run the build.
+    buildCommand: "NITRO_PRESET=node-server npm install --include=dev --no-audit --no-fund && NITRO_PRESET=node-server npm run build"
     startCommand: "node .output/server/index.mjs"
     healthCheckPath: "/"
     envVars:
