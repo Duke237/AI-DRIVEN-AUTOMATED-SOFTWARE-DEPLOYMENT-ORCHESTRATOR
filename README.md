@@ -1,4 +1,4 @@
-# Autopilot — by hance noubia
+# Autopilot — by Neba eric and Hance Noubia
 
 Autopilot is an AI deployment pipeline that analyzes any GitHub repository,
 reviews the code, proposes safe fixes, generates a Dockerfile + Render blueprint,
